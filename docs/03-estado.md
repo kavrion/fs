@@ -5,12 +5,14 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
 - **Actualización 2026-12-29:** las vistas Linux `/proc`, `/sys`, cgroup2,
   `/dev`, `/dev/pts` y `/dev/kmsg` se movieron a
   `repos/abi-linux/src/linux_views/` (junto con sus 130+ tests); `kernel-fs`
-  conserva contenedores VFS neutrales, hooks (`set_root_hook`, `ProcIdentity`/
-  `set_proc_identity`, `DevPtsConventions`, `StaticLink`, `DevCatalog`,
-  snapshots sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
-  (`sysfs/fallback.rs`, `devfs/catalog.rs`). Los párrafos siguientes de este
+  conserva contenedores VFS neutrales, hooks (`set_root_hook`, hooks de
+  raíz/reset de devpts, `StaticLink`, `DevCatalog`, snapshots
+  sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
+  (`sysfs/fallback.rs`, `devfs/catalog.rs`); `ProcIdentity`/
+  `set_proc_identity`, `DevPtsConventions` y el resto de contratos Linux
+  viven en `abi-linux`. Los párrafos siguientes de este
   documento sobre procfs/sysfs/devpts/cgroup2 describen el comportamiento que
-  ahora implementa `abi-linux/src/linux_views/`; `kernel-fs` aporta los
+  ahora implementa `repos/abi-linux/src/linux_views/`; `kernel-fs` aporta los
   contenedores y hooks. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/
   Cgroup2Fs (solo tmpfs/DevFs neutral). La suite de host de `kernel-fs` suma
   **280 tests**.
@@ -53,7 +55,8 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `ENOSYS`.
 - F3.3-b y F3.3-c: cliente 9P2000.L read-write (`NinePFs`, `NinePInode`, `Qid`,
   `NinePChannel`), dividido en `ninep.rs`, `ninep/proto.rs`, `ninep/inode.rs` y
-  `ninep/tests.rs`. El transporte virtio-9p legacy vive en `kernel`; este crate
+  `ninep/tests.rs`. El transporte virtio-9p legacy vive en
+  `repos/services/src/virtio_9p.rs`; este crate
   aporta el protocolo, los fids y el análisis de mensajes. Cubre create, mkdir,
   mknod (solo REG/FIFO), unlink/rmdir, symlink/readlink, hard links, rename
   (`Trenameat` con `EXDEV` por `fs_id`), write, truncate, `set_mode`/`set_owner`/
@@ -74,7 +77,7 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   anterior. `/proc/version` usa `kavrion_abi::identity::VERSION_LINE` y
   `/proc/sys/kernel/{osrelease,version}` usan `OS_RELEASE` y `VERSION_SYSCTL`
   (`0.1.0-kavrion`); la identidad de `/proc` se instala desde
-  `abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity` (`ostype`
+  `repos/abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity` (`ostype`
   `Kavrion` en nativo y `Linux` en compat). `MountPoint::id` da identidad estable a
   cada montaje para `statx` y `fdinfo`.
 - devtmpfs: árbol estático de once nodos de carácter, entre ellos `tty0` como
@@ -184,8 +187,8 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `NETLINK_KOBJECT_UEVENT` incluye `lo` y `eth0` con `INTERFACE` e `IFINDEX`.
   `/sys/dev` y los symlinks de clase usan destinos relativos; `ttyS0` virtual
   no publica `device` ni `driver`, como en Linux. El kernel registra el hook en
-  `kernel/src/net/uevent.rs`, soporta grupo netlink 2/unicast/`SCM_CREDENTIALS`,
-  monta `/sys` RW y publica
+  `repos/abi-linux/src/dispatch/net/netlink/uevent.rs`, soporta grupo netlink
+  2/unicast/`SCM_CREDENTIALS`, monta `/sys` RW y publica
   `STATX_ATTR_MOUNT_ROOT`; `/dev/tpm0` se registra solo tras un probe correcto
   con `DevFs::register_tpm_device`. El `/proc/self/mountinfo` del kernel usa el
   mismo `MountPoint::id()` que `statx`.
@@ -250,7 +253,7 @@ firmado y la validación en hardware físico UEFI/Secure Boot/TPM.
 - procfs: ficheros de tarea/comm, statm/smaps/environ/auxv/io/sched/mem,
   `/proc/net` con hook de backend, `/proc/stat`, `/proc/cpuinfo`, sysctl
   ampliado y comprobación de acceso por PID; tests en
-  `procfs/desktop_tests.rs`.
-- sysfs: conectores DRM/EDID, VT activo, CPU/firmware/module/bus PCI-USB y
+  `repos/abi-linux/src/linux_views/proc/desktop_tests.rs`.
+- sysfs: conectores DRM/EDID, VT activo, CPU/firmware/módulo/bus PCI-USB y
   clases de hardware/energía, 32 nodos de entrada y `capabilities/ff`; tests
-  en `sysfs/desktop_tests.rs`.
+  en `repos/abi-linux/src/linux_views/sysfs/desktop_tests.rs`.

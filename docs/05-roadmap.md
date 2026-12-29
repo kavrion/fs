@@ -30,7 +30,7 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
    `/proc/sys/kernel/random/boot_id`, `sysconf`/`sysinfo` e `inotify` nativos.
    El kernel ya alinea el primer campo de `/proc/self/mountinfo` con
    `statx(STX_MNT_ID)`. En sysfs el hook `set_uevent_hook` ya se registra en
-   `kernel/src/net/uevent.rs` y están `/sys/dev`, los symlinks de clase, los
+   `repos/abi-linux/src/dispatch/net/netlink/uevent.rs` y están `/sys/dev`, los symlinks de clase, los
    cinco tty del replay, `lo`/`eth0` en `net` (`ifindex`/`type`/`address` y
    `uevent` con `INTERFACE`/`IFINDEX`, incluido el snapshot
    `NETLINK_KOBJECT_UEVENT`), `tpm0` y la escritura de `uevent`; faltan el
@@ -53,7 +53,7 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
    char/block/socket.
 10. Integración `xpm`/`xpm-aur` sobre la escritura real y, más adelante,
     virtio-fs como alternativa a 9p; la deuda de servidor TCP y red externa
-    queda en `kernel-tests`.
+    queda en `repos/tests`.
 
 ## Pendientes del workspace
 
@@ -63,7 +63,7 @@ Además de la deuda anterior, el estado de los pendientes obligatorios
 1. Identidad Kavrion sin romper la ABI Linux: cerrada con
    `kavrion_abi::identity` (`PRODUCT="Kavrion"`, release `0.1.0-kavrion`,
    `VERSION_LINE` de Kavrion; la identidad de `/proc` se instala desde
-   `abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity`
+   `repos/abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity`
    (`ostype` `Kavrion` en nativo y `Linux` en compat)); verificada en VM
    con `uname -a`, `hostnamectl` y `/proc/sys/kernel/osrelease`.
 2. Tiempo de arranque: cerrado con la caché de directorios de ext4; QEMU/OVMF/KVM

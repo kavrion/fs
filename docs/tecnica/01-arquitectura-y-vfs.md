@@ -94,7 +94,7 @@ kernel para `statx` y `/proc/<pid>/fdinfo`.
   `unlink_as`, `rmdir_as`, `parent_as`, `check_access` y `may_access`; el
   walker (`walk_mount_as`, `walk_mount_nofollow_as`) valida el permiso `X` de
   cada directorio recorrido. `kernel` ya mapea las credenciales del proceso a
-  `kernel_fs::vfs::Credentials` en `kernel/src/vfs/permissions.rs` y usa estas
+  `kernel_fs::vfs::Credentials` en `repos/services/src/vfs/permissions.rs` y usa estas
   variantes en resolución y mutaciones; el `umask` sigue pendiente.
 
 ### Contrato de `Inode`

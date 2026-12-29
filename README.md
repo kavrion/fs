@@ -10,15 +10,17 @@ read-write con LFN UTF-16LE, 9P2000.L read-write, overlay read/write, ISO9660
 (Rock Ridge/Joliet), SquashFS (gzip/LZ4), btrfs en sonda y particiones
 implementados. **Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts`
 y `/dev/kmsg` se movieron a `repos/abi-linux/src/linux_views/`** y se instalan
-por hooks (`abi_linux::linux_views::install()`): `kernel-fs` conserva
-contenedores VFS neutrales, hooks (`set_root_hook`, `ProcIdentity`/
-`set_proc_identity`, `DevPtsConventions`, `StaticLink`, `DevCatalog`, snapshots
+por hooks (`abi_linux::linux_views::install()`): `kernel-fs` (repositorio
+`repos/fs`) conserva contenedores VFS neutrales, hooks (`set_root_hook`, hooks
+de raíz/reset de devpts, `StaticLink`, `DevCatalog`, snapshots
 sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
-(`sysfs/fallback.rs`, `devfs/catalog.rs`). `vfs::init` ya no monta
+(`sysfs/fallback.rs`, `devfs/catalog.rs`); `ProcIdentity`/`set_proc_identity`,
+`DevPtsConventions` y el resto de contratos Linux viven en `abi-linux`.
+`vfs::init` ya no monta
 ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo tmpfs/DevFs neutral); los tests de vistas
 Linux (130+) se movieron a `abi-linux`. `MountFlags` es neutral e incluye
 `NOSYMFOLLOW`; la decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at`
-vive en `abi-linux/src/dispatch/fs/`, y `dev_t` neutral en
+vive en `repos/abi-linux/src/dispatch/fs/`, y `dev_t` neutral en
 `kernel_fs::vfs::{device_number,device_parts}`. `shared_writable` permite
 mapeos `MAP_SHARED` escribibles en tmpfs con writeback al inodo;
 `readdir_cached` comparte listados inmutables en ext4/tmpfs; ext4 soporta ACL
@@ -38,4 +40,4 @@ live y el sistema instalado arrancan ambos con Kavrion.
 
 Licencia: doble GPL-3.0-or-later o comercial Kavrion - X - Xscriptor. Ver `LICENSE`, `LICENSE-GPL-3.0` y `COMMERCIAL.md`.
 
-Workspace: parte del workspace del kernel Kavrion; los crates entre repos usan dependencias `path` hermanas (`../kernel-*`).
+Workspace: parte del workspace del kernel Kavrion; los crates entre repos usan dependencias `path` hermanas (`../abi`, `../core`, `../../libs/ext4-ro`, etcétera).
