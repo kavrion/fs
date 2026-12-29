@@ -1,5 +1,14 @@
 # kernel-fs — arquitectura y VFS
 
+> **Actualización 2026-12-29:** `kernel-fs` (280 tests) mantiene la mecánica
+> VFS neutral, paths/montajes (con `MountFlags`/`MountRequest`/`UmountRequest`
+> neutrales y `NOSYMFOLLOW`) y dev_t neutral (`device_number`/`device_parts`).
+> Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg`
+> viven en `repos/abi-linux/src/linux_views/` y se instalan por hooks; la
+> decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/
+> `fsconfig`/`at` vive en `repos/abi-linux/src/dispatch/fs/`. Las secciones
+> siguientes describen los contratos VFS y de montaje vigentes.
+
 Volver al [índice](../tecnica.md).
 
 ## 1. Arquitectura

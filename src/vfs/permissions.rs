@@ -3,8 +3,8 @@
 //! The kernel drives these helpers with the caller's filesystem IDs, effective
 //! capability mask and supplementary groups. Legacy paths that have no process
 //! credential use [`Credentials::root`], which preserves the historical
-//! "always allowed" behavior while still applying the Linux rule that a
-//! directory needs at least one execute bit before even root may search it.
+//! "always allowed" behavior while still requiring at least one execute bit
+//! before directory search is granted.
 
 use kavrion_abi::caps::{DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, LAST_CAP};
 use kavrion_abi::flags::OpenFlags;
@@ -29,10 +29,10 @@ pub const S_ISVTX: u32 = 0o1000;
 
 /// Filesystem identity and effective capabilities of a caller.
 ///
-/// `uid` and `gid` are the filesystem IDs (`fsuid`/`fsgid` in Linux terms)
-/// used for owner and group matching; `capabilities` is a bit mask indexed by
-/// the neutral capability numbers in [`kavrion_abi::caps`]. `uid == 0` also
-/// gets the conventional root shortcuts for read, write and directory search.
+/// `uid` and `gid` are the filesystem IDs used for owner and group matching;
+/// `capabilities` is a bit mask indexed by the neutral capability numbers in
+/// [`kavrion_abi::caps`]. `uid == 0` also gets the conventional root
+/// shortcuts for read, write and directory search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Credentials {
     /// Effective filesystem user ID.
@@ -175,7 +175,7 @@ impl InodeMeta {
             return false;
         }
         if exec {
-            // Linux still requires at least one execute bit, including for
+            // At least one execute bit is still required, including for
             // directory search and for root/DAC_OVERRIDE.
             if mode & 0o111 == 0 {
                 return false;
@@ -219,7 +219,7 @@ impl InodeMeta {
         }
     }
 
-    /// Check the permission implied by `open(2)` flags, including `O_TRUNC`.
+    /// Check the permission implied by open flags, including truncation.
     pub fn check_open(self, creds: &Credentials, flags: OpenFlags) -> KernelResult<()> {
         let access = open_access_mode(flags)?;
         self.check_access(creds, access)
@@ -294,10 +294,10 @@ impl InodeMeta {
     }
 }
 
-/// Translate `open(2)` access flags into the `R/W/X` bits checked by DAC.
+/// Translate open access flags into the `R/W/X` bits checked by DAC.
 ///
-/// `O_RDONLY`, `O_WRONLY` and `O_RDWR` map to `READ`, `WRITE` and
-/// `READ | WRITE`; `O_TRUNC` additionally requires write permission.
+/// `RDONLY`, `WRONLY` and `RDWR` map to `READ`, `WRITE` and
+/// `READ | WRITE`; `TRUNC` additionally requires write permission.
 pub fn open_access_mode(flags: OpenFlags) -> KernelResult<AccessMode> {
     let access = match flags.bits() & 0o3 {
         0 => AccessMode::READ.0,

@@ -138,6 +138,27 @@ fn mutable_flags_cover_the_remountable_set() {
 }
 
 #[test]
+fn nosymfollow_flag_is_tracked_and_preserved_by_remount() {
+    assert!(!MountFlags::MUTABLE.contains(MountFlags::NOSYMFOLLOW));
+    let mut namespace = namespace_with_root();
+    let mut mount = mount_at("/mnt");
+    mount.set_flags(MountFlags::NOSYMFOLLOW | MountFlags::NOEXEC);
+    namespace.mount(mount).unwrap();
+    namespace
+        .remount("/mnt", MountFlags::RDONLY | MountFlags::NOSYMFOLLOW, false)
+        .unwrap();
+    let flags = namespace
+        .mounts()
+        .iter()
+        .find(|mount| mount.target() == "/mnt")
+        .map(MountPoint::flags)
+        .unwrap();
+    assert!(flags.contains(MountFlags::RDONLY));
+    assert!(flags.contains(MountFlags::NOSYMFOLLOW));
+    assert!(!flags.contains(MountFlags::NOEXEC));
+}
+
+#[test]
 fn path_covers_respects_component_boundaries() {
     assert!(path_covers("/", "/anything"));
     assert!(path_covers("/mnt", "/mnt"));

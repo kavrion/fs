@@ -18,11 +18,11 @@
 //!   ([`partition`], [`PartitionDevice`]);
 //! - ext4/btrfs superblock probes that fail with `NotSupported` after magic
 //!   checks ([`ext4`], [`btrfs`]);
-//! - a read-only procfs backed by a kernel snapshot ([`procfs`]);
+//! - neutral synthetic virtual-view mount containers with provider hooks for
+//!   Linux `/proc`, `/sys`, cgroup2, devtmpfs and devpts ([`procfs`],
+//!   [`sysfs`], [`cgroup2`], [`devfs`], [`devpts`]);
 //! - a read/write overlay with whiteouts and copy-up ([`overlay`]);
-//! - a read-write 9P2000.L client over [`ninep::NinePChannel`] ([`ninep`]);
-//! - a minimal read-only sysfs for `class/tty` ([`sysfs`]);
-//! - a minimal in-memory cgroup v2 hierarchy ([`cgroup2`]).
+//! - a read-write 9P2000.L client over [`ninep::NinePChannel`] ([`ninep`]).
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 

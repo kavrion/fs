@@ -60,7 +60,7 @@ impl Vfs {
         core::mem::replace(&mut self.namespace, namespace)
     }
 
-    /// Clone the namespace with `unshare(CLONE_NEWNS)` semantics.
+    /// Clone the namespace into an isolated copy.
     pub fn clone_namespace(&self) -> MountNamespace {
         self.namespace.unshare()
     }
@@ -118,7 +118,7 @@ impl Vfs {
         self.namespace.remount(target, flags, merge)
     }
 
-    /// Move the mount at `source` to `target` (`MS_MOVE`).
+    /// Move the mount at `source` to `target`.
     pub fn move_mount(&mut self, source: &str, target: &str) -> KernelResult<()> {
         self.namespace.move_mount(source, target)
     }
@@ -127,7 +127,7 @@ impl Vfs {
         self.namespace.umount(target)
     }
 
-    /// Detach the mount at `target` and every mount below it (`MNT_DETACH`).
+    /// Detach the mount at `target` and every mount below it.
     pub fn umount_detach(&mut self, target: &str) -> KernelResult<()> {
         self.namespace.umount_detach(target)
     }
@@ -141,7 +141,7 @@ impl Vfs {
         self.namespace.set_propagation(target, propagation)
     }
 
-    /// Apply `mount_setattr(2)` attribute changes to the mount covering
+    /// Apply neutral mount attribute changes to the mount covering
     /// `target` (and descendants when `recursive` is true).
     pub fn set_mount_attrs(
         &mut self,
@@ -154,7 +154,7 @@ impl Vfs {
             .set_mount_attrs(target, attr_set, attr_clr, recursive)
     }
 
-    /// `open_tree(2)` helper: reference or clone the mount covering `target`.
+    /// Open a mount tree: reference or clone the mount covering `target`.
     pub fn open_tree(&self, target: &str, clone: bool, recursive: bool) -> KernelResult<OpenTree> {
         self.namespace.open_tree(target, clone, recursive)
     }
@@ -190,8 +190,8 @@ impl Vfs {
 
     /// Resolve an absolute path without following a final symlink.
     ///
-    /// Intermediate symlinks are still followed, so this is the `lstat`
-    /// counterpart of [`Self::resolve`].
+    /// Intermediate symlinks are still followed, so this is the
+    /// no-final-follow counterpart of [`Self::resolve`].
     pub fn resolve_nofollow(&self, path: &str) -> KernelResult<InodeRef> {
         self.walk_global(path, false).map(|(inode, _)| inode)
     }
@@ -426,10 +426,10 @@ impl Vfs {
         parent.rmdir(&name)
     }
 
-    /// Check `access(2)`-style permissions on `path` for `creds`.
+    /// Check access permissions on `path` for `creds`.
     ///
     /// Follows symlinks and checks search permission on each directory along
-    /// the walk, then checks `access` on the resolved inode.
+    /// the walk, then checks the requested access bits on the resolved inode.
     pub fn check_access(
         &self,
         path: &str,

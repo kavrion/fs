@@ -37,7 +37,7 @@ pub fn walk_mount_as(
 /// Like [`walk_mount`] but does not follow a symlink in the final component.
 ///
 /// Intermediate symlinks are still followed. This is the snapshot equivalent
-/// of `lstat`/`readlink` resolution.
+/// of metadata or link reads that keep the final link unresolved.
 pub fn walk_mount_nofollow(mount: &MountPoint, path: &str) -> KernelResult<InodeRef> {
     walk_mount_with(mount, path, false, None)
 }

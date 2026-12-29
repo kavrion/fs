@@ -3,15 +3,17 @@
 Detalle canónico: [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) y
 [`estructura.md`](estructura.md).
 
-`kernel-fs` implementa la capa de ficheros del kernel: objetos del VFS,
+`kernel-fs` implementa la capa de ficheros neutral del kernel: objetos del VFS,
 resolución de paths, tabla de montajes y drivers de filesystem. Es la base real
-y testeable sobre la que `kernel` monta `/`, `/dev`, `/proc`, `/sys`, `/mnt` y
-`/overlay`, y la que integra ext4 RO/RW de `libs/ext4-ro`. Incluye tmpfs,
-`CpioFs`, procfs (con `/proc/<pid>/ns/{mnt,uts}`), devtmpfs (con `tty0` como
-alias de consola), devpts sobre la capa PTY, ext4 RO/RW (metadatos, xattrs y
+y testeable sobre la que `kernel` monta `/`, `/dev`, `/mnt` y `/overlay` (y el
+perfil compat monta además las vistas Linux), y la que integra ext4 RO/RW de
+`libs/ext4-ro`. Incluye tmpfs, `CpioFs`, ext4 RO/RW (metadatos, xattrs y
 `mknod` persistentes vía `ext4-ro`), vfat FAT12/16/32 read-write con LFN
-UTF-16LE, 9P2000.L, overlay, cgroup2 y sysfs (`lo`/`eth0` en `net`, `uevent`
-escribible); btrfs solo se sondea.
+UTF-16LE, 9P2000.L, overlay, ISO9660, SquashFS, particiones y btrfs en sonda.
+Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg`
+viven en `repos/abi-linux/src/linux_views/` y se instalan en los contenedores
+neutrales con hooks; `kernel-fs` conserva fallbacks mínimos para tests nativos
+(`sysfs/fallback.rs`, `devfs/catalog.rs`).
 
 ## Capa
 

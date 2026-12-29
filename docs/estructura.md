@@ -31,104 +31,51 @@ kernel-fs/
     ├── vfs/
     │   ├── mod.rs            # declaraciones y re-exports
     │   ├── node.rs           # Inode, FileType, CacheId, ModifyHook, S_IF*
+    │   ├── device.rs         # device_number/device_parts neutrales (major/minor)
     │   ├── file.rs           # File, FileSystem, InodeFile, Mount, StatFs
     │   ├── permissions.rs    # Credentials, AccessMode, InodeMeta, DAC POSIX
     │   ├── walk.rs           # walk_mount(_nofollow)(_as), walk_path, chroot
     │   ├── registry.rs       # Vfs sobre MountNamespace y variantes *_as
     │   ├── tests.rs
-    │   └── tests/
-    │       ├── walk.rs
-    │       ├── permissions.rs
-    │       └── mount_api.rs
+    │   └── tests/{walk,permissions,mount_api}.rs
     ├── path.rs
-    ├── mount.rs              # MountFlags, MountPoint, fachada
-    ├── mount/
-    │   ├── attrs.rs          # atributos neutrales de montaje, MountAttrUpdate
-    │   ├── namespace.rs      # MountNamespace, registry, initial, unshare, propagación
-    │   ├── tree.rs           # DetachedMountTree, OpenTree
-    │   └── tests.rs
+    ├── mount.rs              # MountFlags (incl. NOSYMFOLLOW), MountPoint, fachada
+    ├── mount/{attrs,namespace,tree,tests}.rs
     ├── block.rs
     ├── partition.rs
-    ├── tmpfs/
-    │   ├── mod.rs
-    │   ├── node.rs
-    │   ├── inode.rs
-    │   ├── options.rs
-    │   ├── tests.rs
-    │   └── tests/
-    │       ├── options.rs
-    │       └── size.rs
+    ├── tmpfs/{mod,node,inode,options,tests}.rs + tmpfs/tests/{options,size}.rs
     ├── cpio_fs.rs
-    ├── devpts.rs
-    ├── procfs.rs
-    ├── procfs/sysctl.rs
-    ├── procfs/tests.rs
+    ├── devpts.rs             # contenedor neutral + hooks de raíz/reset
+    ├── procfs.rs             # contenedor neutral + hook de raíz
     ├── devfs/
-    │   ├── mod.rs
-    │   ├── nodes.rs
-    │   ├── block.rs
-    │   ├── links.rs
-    │   ├── tests.rs
-    │   └── tests/
-    │       └── symlink.rs
+    │   ├── mod.rs            # contenedor neutral + consola/links estáticos
+    │   ├── catalog.rs        # DevCatalog/FixedNode/Fallback (console/null/tty)
+    │   ├── nodes.rs          # nodos dinámicos y árboles neutrales
+    │   ├── block.rs          # registro global de bloque
+    │   ├── links.rs          # symlinks dinámicos
+    │   └── tests.rs
     ├── cgroup2/
-    │   ├── mod.rs
-    │   ├── attr.rs
-    │   ├── hooks.rs
-    │   ├── inode.rs
-    │   ├── state.rs
-    │   ├── tests.rs
-    │   └── tests/
-    │       ├── attributes.rs
-    │       ├── memory.rs
-    │       ├── pids.rs
-    │       ├── tree.rs
-    │       ├── events.rs
-    │       └── cpu.rs
+    │   ├── mod.rs            # contenedor Cgroup2Fs + hook de raíz
+    │   └── hooks.rs          # CgroupEvent/CpuTimes/hooks de PID/CPU/eventos
     ├── ext4.rs
     ├── ext4_fs.rs
-    ├── ext4_fs/
-    │   ├── block_cache/
-    │   │   ├── mod.rs
-    │   │   └── tests.rs
-    │   ├── device.rs
-    │   ├── dir_cache.rs
-    │   ├── error.rs
-    │   ├── inode.rs
-    │   ├── inode_cache.rs
-    │   ├── meta.rs
-    │   └── tests.rs
-    ├── vfat/
-    │   ├── mod.rs
-    │   ├── dir.rs
-    │   ├── name.rs
-    │   ├── inode.rs
-    │   └── tests.rs
+    ├── ext4_fs/{block_cache/{mod,tests},device,dir_cache,error,inode,inode_cache,meta,tests}.rs
+    ├── iso9660/{mod,inode,rockridge,tests}.rs
+    ├── squashfs/{mod,inode,deflate,lz4,tests}.rs
+    ├── vfat/{mod,dir,name,inode,tests}.rs
     ├── btrfs.rs
     ├── ninep.rs
-    ├── ninep/
-    │   ├── proto.rs
-    │   ├── inode.rs
-    │   └── tests.rs
+    ├── ninep/{proto,inode,tests}.rs
     ├── overlay.rs
-    ├── overlay/
-    │   ├── copy.rs
-    │   ├── links.rs
-    │   ├── xattr.rs
-    │   └── tests.rs
+    ├── overlay/{copy,links,xattr,tests}.rs
     └── sysfs/
-        ├── mod.rs
-        ├── catalog.rs
-        ├── input.rs
-        ├── net.rs
-        ├── attr.rs
-        ├── node.rs
-        ├── uevent.rs
-        ├── input_tests.rs
-        ├── net_tests.rs
-        ├── replay_tests.rs
-        ├── tpm_tests.rs
-        └── tests.rs
+        ├── mod.rs            # contenedor SysFs + hook de raíz
+        ├── fallback.rs       # árbol mínimo neutral para tests nativos
+        ├── input.rs          # InputDeviceInfo/hook
+        ├── net.rs            # NetDeviceInfo/hook
+        ├── uevent.rs         # Uevent/hook/parser
+        ├── drm_connectors.rs # DrmConnectorInfo/hook
+        └── vt.rs             # VtActive hook
 ```
 
 No hay carpeta `tests/` de integración: los tests de host viven dentro de cada
@@ -143,13 +90,14 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `lib.rs` | 60 | Declara los módulos y re-exporta la API pública. No contiene lógica. | Re-exports de `Vfs`, `MountFlags`, `Tmpfs`, `ProcFs`, `DevFs`, `Ext4`, `Btrfs`, `NinePFs`/`NinePInode`, `OverlayFs`/`OverlayConfig`, `SysFs` y los traits del VFS. |
 | `vfs/mod.rs` | 34 | Declara los submódulos de `vfs/`, re-exporta la API pública (incluidos los helpers de permisos y `walk_*`) y declara los tests. | Re-exports de `Inode`, `File`, `FileSystem`, `InodeFile`, `Mount`, `Vfs`, `DirEntry`, `StatFs`, `CacheId`, `set_modify_hook`, `Credentials`, `AccessMode`, `InodeMeta`, `check_*`, `walk_mount*`. |
 | `vfs/node.rs` | 469 | Contrato `Inode` (lectura, `readdir_cached`, metadatos, mutaciones, xattrs con defaults), `FileType`, bits `S_IF*`, identidad de caché, `CacheId`, `next_fs_id` y `ModifyHook`. | `Inode`, `InodeRef`, `DirEntry`, `FileType`, `CacheId`, `ModifyHook`, `set_modify_hook`, `S_IF*`. |
+| `vfs/device.rs` | ~50 | Empaqueta y separa `(major, minor)` en el identificador de dispositivo neutral que usan `Inode::rdev` y `Metadata::rdev`; la capa ABI traduce al layout de usuario. | `device_number`, `device_parts`. |
 | `vfs/file.rs` | ~240 | `FileSystem` (`mount`, `mount_with_data`, `statfs`, `sync`), `InodeFile` (offset + flags), `Mount` y `StatFs`. | `File`, `FileSystem`, `InodeFile`, `Mount`, `StatFs`. |
 | `vfs/permissions.rs` | 575 | DAC POSIX: `Credentials` (fsuid/fsgid, hasta 32 grupos, capabilities), `AccessMode`, `InodeMeta` (modo/uid/gid) con owner/group/other, root/`CAP_DAC_OVERRIDE`/`CAP_DAC_READ_SEARCH` (execute bits obligatorios), sticky (`S_ISVTX` + `CAP_FOWNER`) y helpers `check_open`/`check_create`/`check_write`/`check_truncate`/`check_delete`/`check_rename`; tests inline (7). | `Credentials`, `AccessMode`, `InodeMeta`, `MAX_GROUPS`, `ALL_CAPABILITIES`, `S_ISVTX`, `check_access`, `check_open`, `check_create`, `check_write`, `check_truncate`, `check_sticky_delete`, `check_delete`, `check_rename`, `open_access_mode`, `may_access`. |
 | `vfs/walk.rs` | 469 | Path walk con symlinks, chroot lógico y anclaje de targets absolutos; fast path lineal sin allocaciones de componentes para paths absolutos sin symlinks ni `.`/`..`; variantes con credenciales (`walk_mount_as`, `walk_mount_nofollow_as`) que validan permiso `X` de directorios. | `walk_mount`, `walk_mount_as`, `walk_mount_nofollow`, `walk_mount_nofollow_as`, `walk_path` (interno). |
 | `vfs/registry.rs` | 502 | `Vfs` sobre `MountNamespace`: montajes, resolución (`resolve*`, `*_as`), `open_as`/`create_as`/`mkdir_as`/`unlink_as`/`rmdir_as`/`parent_as`, snapshots de montaje (`mount_snapshot`, `mount_snapshot_absolute`) y helpers de acceso/permiso. | `Vfs` (todas las variantes `*_as`), `check_access`, `may_access`. |
 | `vfs/tests.rs` + `vfs/tests/{walk,permissions,mount_api}.rs` | 14 + 16 + 4 + 4 | Tests base del VFS, walk/resolución, permisos DAC y namespaces/atributos/árboles de montaje. | 45 tests. |
 | `path.rs` | 316 | Normalización léxica de paths con fast path para absolutos ya canónicos (`is_normalized_absolute`), join contra `cwd`, split padre/hijo y validación de nombres. | `normalize`, `resolve_at`, `split_parent`, `validate_name`, `is_normalized_absolute`, `MAX_PATH_LEN`, `MAX_NAME_LEN`, `MAX_SYMLINKS`, `MAX_DEPTH`. |
-| `mount.rs` | ~277 | Flags de montaje, `MountPoint` e identidad estable de cada montaje; fachada de `mount/`. | `MountFlags`, `MountPoint`, `MountPoint::id`, `bind_at`, `moved_to`, `set_flags`, `covers`, `path_covers`, `covering_mount`, `mount_id_for_path`; re-exports de `mount/`. |
+| `mount.rs` | ~280 | Flags internos de montaje (`MountFlags`, incluido `NOSYMFOLLOW`), `MountPoint` e identidad estable de cada montaje; fachada de `mount/`. Las traducciones desde flags/atributos de usuario viven en `abi-linux`. | `MountFlags`, `MountPoint`, `MountPoint::id`, `bind_at`, `moved_to`, `set_flags`, `covers`, `path_covers`, `covering_mount`, `mount_id_for_path`; re-exports de `mount/`. |
 | `mount/attrs.rs` | ~283 | Traducción y validación de atributos neutrales de montaje (`kavrion_abi::mount`) para `fsmount`/`mount_setattr`: atime, máscaras disjuntas, `IDMAP` y bits desconocidos rechazados, `NOSYMFOLLOW` aceptado e ignorado. | `MountAttrUpdate`, `validate_mount_attrs`, `flags_from_mount_attrs`, `apply_mount_attr_update`. |
 | `mount/namespace.rs` | ~423 | `MountNamespace` clonable con tabla plana (último gana), `mount`/`mount_fs(_with_data)`, bind recursivo, remount, move, umount, detach, atributos recursivos y propagación validada no-op; registro del namespace inicial y `unshare`. | `MountNamespace`, `MountNamespaceRegistry`, `MountPropagation`, `initial_namespace`, `install_initial_namespace`, `set_initial_namespace`, `unshare_mount_namespace`. |
 | `mount/tree.rs` | ~169 | `open_tree`: referencia o `DetachedMountTree` aislado (raíz `/`), `clone_mount_tree` con `recursive`, `attach_mount_tree` con remapeo de paths e IDs nuevos. | `OpenTree`, `DetachedMountTree`. |
@@ -162,19 +110,15 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `tmpfs/options.rs` | 176 | Parseo de `mode=` (octal ≤ `0o7777`) y `size=` (dígitos + sufijo K/M/G binario, case-insensitive), ignorando opciones desconocidas, con `EINVAL` en valores inválidos; tests inline. | `TmpfsMountOptions`, `parse_mount_options`, `parse_octal_mode`, `parse_size`, `TMPFS_DEFAULT_ROOT_MODE`. |
 | `tmpfs/tests.rs` + `tmpfs/tests/{options,size}.rs` | 22 + 7 + 5 (+4 inline en options.rs y node.rs) | Tests base de tmpfs, opciones de montaje, contabilidad de tamaño (`with_mount_data`, `used_bytes`, `ENOSPC`, `EFBIG`, liberación al truncar/borrar/hard links), truncado disperso de 64 MiB sin materializar, `TmpFile` bajo demanda y timestamps con reloj avanzado (`wall_clock_timespec`, create/write/truncate/set_times y directorios). | 38 tests. |
 | `cpio_fs.rs` | 575 | Initramfs read-only indexado por prefijo: índice de `CpioEntrySpec`, inos deterministas, `cache_id` y `cache_sharable = true`. | `CpioFs::new(prefix, entries)`, `CpioFs::root`, `CpioEntrySpec`; `FileSystem`/`Inode` implementados. |
-| `procfs.rs` | ~1610 | procfs con backend dinámico y fallback estático; escritura validada en `oom_score_adj`, `loginuid`, nodos sintéticos de login y `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range` vía `ProcBackend`; `osrelease`/`version` e `/proc/version` desde `kavrion_abi::identity` y `ostype` configurable con `set_proc_ostype`/`proc_ostype`); `/proc/<pid>/status` incluye `CapInh`/`CapPrm`/`CapEff`/`CapBnd`/`CapAmb` en hex de 16 dígitos desde `ProcProcess`; `/proc/<pid>/ns/{mnt,uts}` visibles en `lookup`/`readdir` como symlinks mágicos resueltos por `kernel` en la resolución de paths y `access`. | `ProcFs`, `ProcBackend` (incluye `hostname`/`domainname`/`set_hostname`/`set_domainname`, `ping_group_range`/`set_ping_group_range` y `cgroup_for(pid)` con default al raíz), `ProcProcess` (con los cinco conjuntos de capabilities), `ProcFdInfo`, `set_proc_ostype`, `proc_ostype`, `set_backend`, `clear_backend`; uptime/meminfo/mounts/pid/self/fd/fdinfo/maps/ns, `loginuid`, `uid_map`, `limits`, `cgroup`. |
-| `procfs/sysctl.rs` | ~430 | Árbol `/proc/sys`: `kernel/{hostname,domainname,ostype,osrelease,version,cap_last_cap,random/boot_id}`, `fs/{file-max,nr_open}` y `net/ipv4/ping_group_range` (0644, `"low high\\n"` en `0..=0x7fffffff`, `low > high` permitido para deshabilitar); backends opcionales para UTS y rango ping con fallback estático en host tests. | `SysNode`, `SysFile`, `parse_ping_group_range`, `SYSCTL_INO_BASE`. |
+| `procfs.rs` | contenedor neutral | Contenedor VFS neutral `ProcFs` con `set_root_hook`/`clear_root_hook`; sin nombres ni formatos Linux. La vista Linux (`/proc`, `/proc/sys`, `ProcBackend`/`ProcProcess`/`ProcFdInfo`, `ProcIdentity`/`set_proc_identity`, formateadores y tests) vive en `repos/abi-linux/src/linux_views/proc/`. | `ProcFs`, `set_root_hook`, `clear_root_hook`. |
 | `devfs/mod.rs` | 216 | Punto de entrada de devtmpfs: documentación, constantes, `DeviceMeta` atómico, callbacks de consola, `DevFs`/`FileSystem` y re-exports de los submódulos. | `DevFs`, `set_console_io`, `ConsoleWrite`, `ConsoleRead`, `reset_symlinks`; re-exporta la API de `nodes.rs` y `block.rs`. |
-| `devfs/nodes.rs` | 689 | Árbol fijo de once nodos de carácter y directorios estáticos (`pts`, `shm`), registro dinámico de caracteres, `lookup`/`readdir`, mutaciones de directorio (`symlink`/`unlink`/`rmdir`) y validación de colisiones. | `register_char_device`, `unregister_char_device`, `char_device`, `char_device_names`, `reset_char_devices`, `fixed_device_numbers`, `char_device_numbers`, `register_tpm_device`, `unregister_tpm_device`; nodos `null`, `zero`, `full`, `random`, `urandom`, `console`, `tty`, `tty0`, `ttyS0`, `tty1`, `ptmx`, `pts/`, `shm`, `tpm0`, `S_IFCHR`, `S_IFDIR` y `S_IFLNK`. |
-| `devfs/block.rs` | 266 | Registro global de dispositivos de bloque, inodos `BlockInode` con E/S por sectores y números sintéticos para procfs/sysfs. | `register_block_device`, `unregister_block_device`, `block_device`, `block_device_names`, `block_device_numbers`, `block_device_size`, `reset_block_devices`; `S_IFBLK \| 0o660`. |
-| `devfs/links.rs` | 227 | Tabla global de symlinks dinámicos: `SymlinkInode` (`S_IFLNK \| 0o777`, `size()` = target, `read` del payload), validación de target, colisiones con los otros registros, poda de directorios desaparecidos y reset. | `reset_symlinks`; helpers internos usados por `nodes.rs` y `block.rs` (`symlink`/`read`/`unlink`/`rmdir` llegan por el trait `Inode`). |
-| `devfs/tests.rs` + `devfs/tests/symlink.rs` + inline de `devfs/nodes.rs` | 687 + 373 | Tests de host: helpers y 19 tests base de devtmpfs (incluido `tty0`); `symlink.rs` añade 7 tests de symlinks (creación, payload/metadatos, follow/nofollow y cadenas en el VFS, colisiones en ambos sentidos, validación de nombres/targets, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y `nodes.rs` aporta el test de `tpm0`. | 27 tests. |
-| `cgroup2/mod.rs` | 60 | Punto de entrada del módulo: declara los submódulos internos y re-exporta la API pública (incluidos eventos, CPU, handles y `PidCgroupHook`). | `Cgroup2Fs`, `Cgroup2Mount`, `CgroupHandle`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `set_event_hook`, `clear_event_hook`, `CpuTimes`, `CpuStatHook`, `set_cpu_stat_hook`, `clear_cpu_stat_hook`, `set_process_hooks`, `clear_process_hooks`, `set_pid_cgroup_hook`, `clear_pid_cgroup_hook`, `CurrentPid`, `PidExists`, `PidCgroupHook`, `CONTROLLERS`. |
-| `cgroup2/attr.rs` | ~535 | Inventario de atributos v2 (`cgroup.*`, `memory.*`, `pids.*`, `cpu.*`): nombres, inodos sintéticos, payloads, lectura de límites y validación de escrituras; `cgroup.events`/`pids.events`/`cpu.stat` formateados, recoge eventos `Populated`/`Frozen` al escribir y consulta `CpuStatHook`. | `Attr` (privado), `CONTROLLERS`; `content`/`write` usados por los inodos. |
-| `cgroup2/hooks.rs` | 175 | Callbacks globales: PID actual/existencia, migración de PID a ruta (`PidCgroupHook`), hook de eventos (`Populated`/`Frozen`/`Removed`, se llama fuera del lock), hook de CPU (`CpuTimes`) y `PendingEvent`/`emit_events` en orden. | `CurrentPid`, `PidExists`, `PidCgroupHook`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `set_event_hook`, `clear_event_hook`, `CpuTimes`, `CpuStatHook`, `set_cpu_stat_hook`, `clear_cpu_stat_hook`, `set_process_hooks`, `clear_process_hooks`, `set_pid_cgroup_hook`, `clear_pid_cgroup_hook`. |
-| `cgroup2/inode.rs` | ~560 | Inodos del VFS de la jerarquía: directorios, atributos, `mkdir`/`rmdir` (emite `Removed` antes de soltar el nodo y `Populated` del padre después), `readdir`, metadatos owner/modo, `cgroup.procs`/`threads` vivos, montaje, `Cgroup2Mount` y `CgroupHandle` (`add_cpu_usage`/`add_cpu_time`, saturantes, `NotFound` tras `rmdir`). | `Cgroup2Fs`, `Cgroup2Mount`, `CgroupHandle`; `FileSystem`/`Inode` implementados. |
-| `cgroup2/state.rs` | ~480 | Árbol en memoria y estado por nodo: `subtree_control`, freezer, `NodeMeta` (uid/gid/modo), límites `memory.*`/`pids.*`/`cpu.*`, PIDs e hilos deduplicados con migración y filtro de vivos, `populated`, `CpuTimes` saturantes, `parse_cpu_max`/`parse_cpu_weight` y `format_cpu_stat`. | `State`, `Inner`, `DirNode`, `NodeMeta`, `Limits`, `Cpu`, `CpuTimes`, `UNLIMITED`. |
-| `cgroup2/tests.rs` + `cgroup2/tests/` | ~2.2k | Tests de host: helpers y módulos `attributes`, `memory`, `pids`, `tree`, `events` (transiciones/hook/rmdir), `cpu` (`cpu.*`, handles y hook), delegación de owner/modo, migración y filtrado de vivos. | 26 tests. |
+| `devfs/catalog.rs` | neutral | Hook `DevCatalog` (`FixedNode`/`FixedDir`/`FixedKind`/`TpmNode`) y fallback mínimo neutral (`console`, `null`, `tty` + números `ptmx`/`tty0`/`tty1`/`ttyS0`/`tty`); el catálogo Linux completo vive en `abi-linux/src/linux_views/devfs/`. | `DevCatalog`, `FixedNode`, `FixedDir`, `TpmNode`, `set_catalog`, `clear_catalog`, `catalog`. |
+| `devfs/nodes.rs` | neutral | Árbol neutral de nodos dinámicos y fijos (los fijos salen del catálogo activo), registro dinámico de caracteres, `lookup`/`readdir`, mutaciones y validación de colisiones. | `register_char_device`, `unregister_char_device`, `char_device`, `reset_char_devices`, `fixed_device_numbers`, `S_IFCHR`, `S_IFDIR`, `S_IFLNK`. |
+| `devfs/block.rs` | neutral | Registro global de dispositivos de bloque, inodos `BlockInode` con E/S por sectores y números sintéticos para las vistas. | `register_block_device`, `unregister_block_device`, `block_device`, `block_device_names`, `block_device_numbers`, `block_device_size`, `reset_block_devices`; `S_IFBLK \| 0o660`. |
+| `devfs/links.rs` | neutral | Symlinks estáticos (`StaticLink`) y dinámicos: `SymlinkInode`, validación de target, colisiones, poda y reset. | `StaticLink`, `set_static_links`, `clear_static_links`, `reset_symlinks`. |
+| `devfs/tests.rs` | neutral | Tests base del contenedor/catálogo fallback y symlinks; los tests de catálogo Linux y replay se movieron a `abi-linux/src/linux_views/devfs/`. | tests movidos |
+| `cgroup2/mod.rs` | neutral | Contenedor `Cgroup2Fs` con hook de raíz; sin catálogo Linux. El catálogo de atributos/estado/inodos y tests Linux vive en `repos/abi-linux/src/linux_views/cgroup2/`. | `Cgroup2Fs`, `set_root_hook`, `clear_root_hook`. |
+| `cgroup2/hooks.rs` | neutral | Hooks/contratos neutrales (`CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `CpuTimes`, `CpuStatHook`, `PidCgroupHook`, `set_process_hooks`, `set_pid_cgroup_hook`, `emit_events`). | `CurrentPid`, `PidExists`, `PidCgroupHook`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `CpuTimes`, `CpuStatHook`, hooks y setters. |
 | `ext4.rs` | 509 | Estructuras on-disk de ext4, validación de geometría y sonda de montaje. | `Ext4Superblock`, `Ext4Inode`, `Ext4ExtentHeader`, `Ext4Extent`, `Ext4ExtentIndex`, `probe`, `mount_ro`, `Ext4`. |
 | `ext4_fs.rs` | 171 | Fachada del adaptador VFS sobre `libs/ext4-ro`: monta el parser, expone `Ext4Fs` (`FileSystem`, `statfs`), `root`/`fs_id`/`is_writable` y crea el `MountContext` (estado, inodos, directorios, `fs_id` y `writable`). | `Ext4Device` (re-export), `Ext4Fs`, `Ext4Fs::new`, `root`; `FileSystem` implementado. |
 | `ext4_fs/device.rs` | 132 | `Ext4Device`: adaptador a `ext4_ro::BlockDevice`/`WritableBlockDevice` con una caché de bloques por montaje; las escrituras pequeñas se bufferizan en la caché y `barrier` vuelca las entradas sucias coalescidas y llama `flush`; las grandes van directas y actualizan las entradas cacheadas. | `Ext4Device::new`, `Ext4Device::with_cache` (solo tests). |
@@ -201,7 +145,7 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `overlay/links.rs` | 142 | Hard links, `take_child`/`put_child` (rename) y `set_parent`: materialización del target, comprobación de `cache_id` y restauración de whiteouts. | `hard_link`, `take_child`, `put_child`, `set_parent`. |
 | `overlay/xattr.rs` | 43 | Xattrs del overlay: lectura del backing efectivo y mutaciones con copy-up. | `get_xattr`, `set_xattr`, `list_xattrs`, `remove_xattr`. |
 | `overlay/tests.rs` | 1234 | Tests de host del overlay con tres `Tmpfs`. | Merge, whiteouts, copy-up, symlinks, metadatos, xattrs, hard links, rename, rollback, directorios, errores y `RDONLY`. |
-| `sysfs/` | ~4200 | `mod.rs` (montaje y re-exports), `catalog.rs` (clases e inventario vivo de block, tty del replay, `tpm0`/DRM y llamada a los hooks de net/input), `input.rs` (modelo `InputDeviceInfo`/`InputAbsInfo`, hook `InputDevicesHook`, fallback `event0`/`event1`), `net.rs` (modelo `NetDeviceInfo`, hook `NetDevicesHook`, fallback `lo`/`eth0`), `attr.rs` (`dev`/`uevent`/`subsystem`, atributos net completos, `tpm_version_major`, input `name`/`phys`/`uniq`/`properties`, `capabilities/{ev,key,rel,abs,msc,sw,led,snd}`, `id/*` y atributos del padre virtio de DRM), `node.rs` (árbol, inodos con stride 16 en net, symlinks de clase y `/sys/dev`, `bus/virtio`), `uevent.rs` (validación de `uevent` y hook `set_uevent_hook`), `input_tests.rs`/`net_tests.rs`, `replay_tests.rs` y `tpm_tests.rs`. | `SysFs`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `clear_uevent_hook`, `InputDeviceInfo`, `InputAbsInfo`, `InputDevicesHook`, `set_input_devices_hook`, `clear_input_devices_hook`, `NetDeviceInfo`, `NetDevicesHook`, `set_net_devices_hook`, `clear_net_devices_hook`; publica tty, block, net/input dinámicos, tpm y drm con `/sys/class/...` y `/sys/dev/...` como symlinks, atributos, padre virtio sintético (`device/`) para libdrm y `uevent` escribible. |
+| `sysfs/` | neutral | `mod.rs` (contenedor `SysFs`, hook de raíz y snapshots), `fallback.rs` (árbol `ttyS0`/dev/char/226:0/uevent para tests nativos), `input.rs`/`net.rs`/`drm_connectors.rs`/`vt.rs` (modelos y hooks neutrales), `uevent.rs` (parser/emisión y hook). El modelo de dispositivos Linux, catálogos, atributos, symlinks y tests se movió a `repos/abi-linux/src/linux_views/sysfs/`. | `SysFs`, `set_root_hook`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `InputDeviceInfo`, `InputAbsInfo`, `InputDevicesHook`, `set_input_devices_hook`, `NetDeviceInfo`, `NetDevicesHook`, `set_net_devices_hook`, `DrmConnectorInfo`, `set_drm_connectors_hook`, `VtActiveHook`, `set_vt_active_hook`. |
 
 ## 3. Mapa de módulos
 
@@ -431,21 +375,21 @@ se consumen en `kernel/src/vfs/`.
 | `partition` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores. |
 | `tmpfs` | 38 | Crear, leer, escribir, sparse, truncate, readdir, errores, `cache_id`, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs; opciones `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj; el contrato de symlink/hard link/rename se cubre desde el VFS del kernel. |
 | `cpio_fs` | 8 | Índice por prefijo, inos deterministas, `cache_id` y `EROFS`. |
-| `procfs` | 29 | Backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `fdinfo`, `/proc/<pid>/ns/{mnt,uts}`, status con capabilities, nodos de login (`loginuid`, `uid_map`, `limits`), `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range`) y seguimiento VFS de `/proc/self/exe`. |
+| `procfs` (movido) | en `abi-linux` | Los tests de la vista `/proc` (backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `fdinfo`, `/proc/<pid>/ns`, status/capabilities, login y `proc_sys`) están en `repos/abi-linux/src/linux_views/proc/`; `kernel-fs` conserva el contenedor/hook. |
 | `devfs` | 27 | Árbol de once nodos (incluido `tty0`), modos, null/zero/full, random, consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, validación de nombres y metadata mutable (`set_mode`/`set_owner`) en nodos fijos, dinámicos, bloque y directorios; 7 tests de symlinks (creación, payload, follow/nofollow y cadenas en el VFS, duplicados y colisiones, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0`. |
-| `devpts` | 5 | Montaje por VFS, `ptmx`/esclavos, deferencia a la capa PTY, metadata mutable de esclavos y mutaciones `EROFS`. |
+| `devpts` (movido) | en `abi-linux` | Los tests de la vista `devpts` están en `repos/abi-linux/src/linux_views/devpts/`; `kernel-fs` conserva el contenedor/hooks. |
 | `char` | 2 | Tokens de mapping (retain/release por página) y validación de nombres. |
 | `ext4` | 7 | Magic, geometría, offsets, extents y `mount_ro`. |
 | `ext4_fs` | 44 | Adaptador de dispositivo y caché de bloques (7 tests en `block_cache`), inodo cacheado (3 tests en `inode_cache`), caché de directorios (5 tests en `dir_cache`), helpers de metadatos persistentes/`dev_t`/errores xattr (3 tests en `meta`), modos de montaje, mapeo de errores, imagen ext4 sintética con lookup real, metadatos/xattrs/`mknod` persistentes, aislamiento entre montajes, `EROFS`, dispositivo sin cambios, coherencia tras `write`/`truncate` y `e2fsck` sobre imagen real. |
 | `btrfs` | 7 | Magic, geometría, offsets y `mount_ro`. |
 | `ninep` | 22 | Handshake, `msize`, attach, walk, read/readdir, create/write/truncate, mkdir/mknod/symlink/readlink, hard link/rename, setattr, fsync, clunk en error, `Rlerror`, respuestas malformadas y versión no soportada. |
 | `overlay` | 39 | Lower RO, upper RW, whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links, rename de ficheros, rollback, merge, directorios, errores y `RDONLY`. |
-| `sysfs` | 42 | Clases tty/block/net/input/tpm/drm, catálogo dinámico de input (`event0..event7`, capacidades y `id/*`) y net (`ifindex`/`iflink`/`flags`/`mtu`/`operstate`/`carrier`/`speed`, etc.), hooks de registro y fallback, symlinks de clase y `/sys/dev/{char,block}`, escritura de `uevent` con validación, `EROFS`, inodos únicos, VFS y replay canónico de todos los tty. |
-| `cgroup2` | 26 | Inventario de atributos, límites `memory.*`/`pids.*`/`cpu.*` por nodo, validación `max`/dígitos, `EINVAL`/`EROFS`, PIDs e hilos deduplicados, `populated` recursivo, eventos `Populated`/`Frozen`/`Removed` con hook fuera de lock y orden de `rmdir`, `pids.events` estable, `cpu.stat`/`cpu.max`/`cpu.weight`, `CgroupHandle` y `CpuStatHook`, hooks de proceso y montaje por VFS. |
+| `sysfs` (movido) | en `abi-linux` | Los tests de la vista `/sys` están en `repos/abi-linux/src/linux_views/sysfs/`; `kernel-fs` conserva el contenedor/hooks y el fallback mínimo. |
+| `cgroup2` (movido) | en `abi-linux` | Los tests de la vista cgroup2 están en `repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el contenedor y `hooks.rs`. |
 | `vfat` | 6 | FAT12/FAT16/FAT32 read-write, LFN, nombres 8.3, directorios, FAT espejo, FSInfo, flush y `statfs`. |
 | `iso9660` | 4 | Lector ISO9660 (Rock Ridge/Joliet) para el live Kavrion. |
 | `squashfs` | 6 | Lector SquashFS (gzip/LZ4) para el live Kavrion. |
-| **Total** | **406** | |
+| **Total** | **280** | Los tests de vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/`/dev/kmsg`) se movieron a `abi-linux/src/linux_views/`; el reparto por fila es orientativo y el total vigente lo imprime `cargo test`. |
 
 Comandos:
 
@@ -482,9 +426,10 @@ kernel-fs -> kavrion-abi, kernel-core
 Linux. Los errores son variantes semánticas de `KernelError` (`KvError`), sin
 envoltorios de ABI Linux; los tipos de tiempo y credenciales son
 `Timespec`/`PeerCredentials`; y los atributos de montaje usan las constantes
-neutrales de `kavrion_abi::mount`. La vista `/proc/sys/kernel/ostype` se
-configura con `ProcFs::set_proc_ostype`/`proc_ostype` (default
-`kavrion_abi::identity::PRODUCT`/`Kavrion`; el perfil compat fija `Linux`).
+neutrales de `kavrion_abi::mount`. Las vistas Linux de `/proc`, `/sys`,
+cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg` viven en
+`repos/abi-linux/src/linux_views/` y se instalan mediante hooks en los
+contenedores neutrales de este crate; el perfil nativo no carga esas vistas.
 
 - Prohibido depender de `kernel`, `kernel-drivers`, `kernel-net`, `kernel-gfx`,
   `kernel-user` o `kernel-tools`.
@@ -536,3 +481,43 @@ configura con `ProcFs::set_proc_ostype`/`proc_ostype` (default
   cálculo de inodos/listados extraídos de `node.rs`.
 - `src/sysfs/desktop_tests.rs`: tests de conectores/EDID, VT activo, árbol de
   CPU/firmware/módulos/buses y clases nuevas.
+
+## Vistas virtuales Linux (actualización 2026-12-29)
+
+La implementación Linux de las vistas virtuales se movió a
+`repos/abi-linux/src/linux_views/` y se instala mediante hooks/factorías
+neutrales desde `abi_linux::linux_views::install()` (arranque temprano del
+perfil `abi-linux`):
+
+- `procfs.rs`: contenedor sintético neutral con `ProcFs` y hook de raíz
+  (`set_root_hook`/`clear_root_hook`). El árbol, `/proc/sys`, formateadores,
+  `ProcBackend`/`ProcProcess`/`ProcFdInfo`, identidad y tests están en
+  `linux_views/proc/`.
+- `sysfs/`: contenedor con `SysFs`, hook de raíz y contratos neutrales de
+  proveedor (`InputDeviceInfo`, `NetDeviceInfo`, `DrmConnectorInfo`,
+  `Uevent`, hooks de inventario/uevent/VT y parser/emisión de uevent como
+  interfaz de servicio). El modelo de dispositivos Linux, catálogos, atributos,
+  symlinks y tests están en `linux_views/sysfs/`. El fallback mínimo de
+  compatibilidad (ttyS0, enlace `dev/char/226:0` y `uevent`) queda para tests
+  embebidos de otros crates y se retirará cuando esos tests usen la vista
+  instalada.
+- `cgroup2/`: contenedor `Cgroup2Fs` con hook de raíz y `hooks.rs` neutral
+  (`CgroupEvent`, `CgroupEventKind`, `CpuTimes`, hooks de PID/CPU/eventos). El
+  catálogo de atributos, controladores, estado, inodos y tests están en
+  `linux_views/cgroup2/`. Sin proveedor se monta un directorio genérico.
+- `devfs/`: mecánica neutral de registro dinámico de bloque/carácter, symlinks,
+  metadata mutable, callbacks de consola y enlaces estáticos (`StaticLink`),
+  más el hook de catálogo fijo (`DevCatalog`, `FixedNode`, `FixedDir`,
+  `FixedKind`, `TpmNode`). El catálogo Linux completo (11 nodos fijos, modos,
+  mayores/menores, `pts`/`shm`, TPM `10:224`) y los enlaces
+  `/dev/fd|stdin|stdout|stderr` viven en `linux_views/devfs/`.
+- `devpts.rs`: contenedor `DevPtsFs` con hooks de raíz y reset de metadata de
+  esclavo; el driver Linux, numeración Unix98 `5:2`/`136:N`, `dev_t` y tests
+  están en `linux_views/devpts/`.
+
+Fallbacks neutrales residuales para tests de otros crates sin proveedor
+instalado: `devfs/catalog.rs` conserva únicamente `console`, `null` y `tty`
+(más números `ptmx`/`tty0`/`tty1`/`ttyS0`/`tty` para el replay de uevent de
+`abi-linux`); `sysfs/fallback.rs` y `sysfs/uevent.rs` conservan el árbol
+mínimo `ttyS0`/`DRM` y el parser de uevent; `procfs.rs`, `devpts.rs` y
+`cgroup2/mod.rs` no contienen nombres Linux y montan directorios genéricos.

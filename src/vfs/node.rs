@@ -180,7 +180,7 @@ pub trait Inode: Send + Sync {
         false
     }
 
-    /// Linux `dev_t` numbers reported by `stat` for device nodes.
+    /// Packed device identifier reported by metadata queries for device nodes.
     fn rdev(&self) -> u64 {
         0
     }
@@ -259,7 +259,7 @@ pub trait Inode: Send + Sync {
         InodeMeta::new(self.mode(), self.uid(), self.gid()).may_access(creds, access)
     }
 
-    /// Check the permission implied by an `open(2)` access mode and `O_TRUNC`.
+    /// Check the permission implied by an open access mode and truncation.
     fn check_open(&self, creds: &Credentials, flags: OpenFlags) -> KernelResult<()> {
         InodeMeta::new(self.mode(), self.uid(), self.gid()).check_open(creds, flags)
     }
@@ -458,7 +458,7 @@ pub trait Inode: Send + Sync {
 
     /// Create or replace the extended attribute `name`.
     ///
-    /// `flags` carries the Linux `XATTR_CREATE`/`XATTR_REPLACE` bits.
+    /// `flags` carries the neutral `CREATE`/`REPLACE` attribute bits.
     fn set_xattr(&self, _name: &str, _value: &[u8], _flags: u32) -> KernelResult<()> {
         Err(KernelError::OperationNotSupported)
     }

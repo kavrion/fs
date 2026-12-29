@@ -12,12 +12,8 @@ use crate::char::{self, CharDevice, CharDeviceEntry};
 use crate::path;
 use crate::vfs::{DirEntry, FileType, Inode, InodeRef, S_IFCHR, S_IFDIR};
 
-use super::{
-    CHAR_PERMISSIONS, CONSOLE_IO, CONSOLE_MAJOR, CONSOLE_MINOR, CONSOLE_PERMISSIONS,
-    DEVICE_PERMISSIONS, DevFs, DeviceMeta, FIRST_NODE_INO, FULL_MINOR, MEM_MAJOR, NULL_MINOR,
-    PTMX_MAJOR, PTMX_MINOR, RANDOM_MINOR, ROOT_INO, SERIAL_MAJOR, SERIAL_MINOR, TTY_MAJOR,
-    TTY_MINOR, URANDOM_MINOR, VT_MAJOR, VT_MINOR, ZERO_MINOR, block, links,
-};
+use super::catalog::{self, FixedKind};
+use super::{CONSOLE_IO, DevFs, DeviceMeta, FIRST_NODE_INO, ROOT_INO, block, links};
 
 /// Metadata of dynamic character nodes keyed by their path relative to `/dev`.
 static CHAR_META: SpinLock<BTreeMap<String, Arc<DeviceMeta>>> = SpinLock::new(BTreeMap::new());
@@ -30,7 +26,9 @@ fn char_metadata(name: &str) -> Arc<DeviceMeta> {
     if let Some(meta) = map.get(name) {
         return Arc::clone(meta);
     }
-    let meta = Arc::new(DeviceMeta::new(Mode::new(S_IFCHR | CHAR_PERMISSIONS)));
+    let meta = Arc::new(DeviceMeta::new(Mode::new(
+        S_IFCHR | catalog::catalog().char_permissions,
+    )));
     map.insert(String::from(name), Arc::clone(&meta));
     meta
 }
@@ -86,30 +84,25 @@ pub fn unregister_char_device(name: &str) -> KernelResult<()> {
 }
 
 impl DevFs {
-    /// Linux major number of `/dev/tpm0`.
-    pub const TPM_MAJOR: u32 = 10;
-    /// Linux minor number of `/dev/tpm0`.
-    pub const TPM_MINOR: u32 = 224;
-    /// Device name of the TPM 2.0 command node under `/dev`.
-    pub const TPM_DEVICE_NAME: &'static str = "tpm0";
-
-    /// Publish `/dev/tpm0` (`10:224`) as a dynamic character device.
+    /// Publish the provider TPM character node when its catalog defines one.
     ///
     /// The node is created only when the kernel TPM driver calls this after a
-    /// successful probe; without that call `/dev/tpm0` stays absent. The
-    /// kernel supplies the [`CharDevice`] implementation for TPM2 command I/O.
+    /// successful probe. Without an installed Linux catalog this returns
+    /// `NotSupported` and no `/dev/tpm0` node is created.
     pub fn register_tpm_device(device: Arc<dyn CharDevice>) -> KernelResult<()> {
-        register_char_device(
-            Self::TPM_DEVICE_NAME,
-            Self::TPM_MAJOR,
-            Self::TPM_MINOR,
-            device,
-        )
+        let Some(tpm) = catalog::catalog().tpm else {
+            return Err(KernelError::NotSupported);
+        };
+        register_char_device(tpm.name, tpm.major, tpm.minor, device)
     }
 
-    /// Remove `/dev/tpm0`; returns [`KernelError::NotFound`] when it is absent.
+    /// Remove the provider TPM node; returns `NotFound` when it is absent or
+    /// the active catalog has no TPM descriptor.
     pub fn unregister_tpm_device() -> KernelResult<()> {
-        unregister_char_device(Self::TPM_DEVICE_NAME)
+        let Some(tpm) = catalog::catalog().tpm else {
+            return Err(KernelError::NotSupported);
+        };
+        unregister_char_device(tpm.name)
     }
 }
 
@@ -137,31 +130,24 @@ pub fn reset_char_devices() {
     links::prune_dead_parents();
 }
 
-/// Verdadero si `name` ya lo usa un nodo fijo (incluido `pts`).
+/// True if `name` is already used by a fixed node or static directory.
 pub(super) fn fixed_node_name(name: &str) -> bool {
-    name == "pts" || name == "shm" || NODES.iter().any(|(fixed, _, _)| *fixed == name)
+    let catalog = catalog::catalog();
+    catalog.nodes.iter().any(|node| node.name == name)
+        || catalog.dirs.iter().any(|dir| dir.name == name)
 }
 
-/// Linux `major:minor` pair of a fixed character node.
-///
-/// Returns `None` for names that are not part of the static tree (`pts` is a
-/// directory). procfs uses the pair for `/proc/devices` and sysfs for the
-/// `dev`/`uevent` attributes.
+/// `major:minor` pair of a fixed character node or registered extra name.
 pub fn fixed_device_numbers(name: &str) -> Option<(u32, u32)> {
-    match name {
-        "console" => Some((CONSOLE_MAJOR, CONSOLE_MINOR)),
-        "full" => Some((MEM_MAJOR, FULL_MINOR)),
-        "null" => Some((MEM_MAJOR, NULL_MINOR)),
-        "ptmx" => Some((PTMX_MAJOR, PTMX_MINOR)),
-        "random" => Some((MEM_MAJOR, RANDOM_MINOR)),
-        "tty" => Some((TTY_MAJOR, TTY_MINOR)),
-        "tty0" => Some((VT_MAJOR, 0)),
-        "tty1" => Some((VT_MAJOR, VT_MINOR)),
-        "ttyS0" => Some((SERIAL_MAJOR, SERIAL_MINOR)),
-        "urandom" => Some((MEM_MAJOR, URANDOM_MINOR)),
-        "zero" => Some((MEM_MAJOR, ZERO_MINOR)),
-        _ => None,
+    let catalog = catalog::catalog();
+    if let Some(node) = catalog.nodes.iter().find(|node| node.name == name) {
+        return Some((node.major, node.minor));
     }
+    catalog
+        .extra_numbers
+        .iter()
+        .find(|(fixed, _, _)| *fixed == name)
+        .map(|(_, major, minor)| (*major, *minor))
 }
 
 /// Fixed and dynamic character nodes with their `major:minor` numbers.
@@ -169,10 +155,9 @@ pub fn fixed_device_numbers(name: &str) -> Option<(u32, u32)> {
 /// The list is sorted by name and is what `/proc/devices` reports.
 pub fn char_device_numbers() -> Vec<(String, u32, u32)> {
     let mut entries = Vec::new();
-    for (name, _, _) in NODES {
-        if let Some((major, minor)) = fixed_device_numbers(name) {
-            entries.push((String::from(name), major, minor));
-        }
+    let catalog = catalog::catalog();
+    for node in catalog.nodes {
+        entries.push((String::from(node.name), node.major, node.minor));
     }
     for name in char::names() {
         if let Some(entry) = char::entry(&name) {
@@ -183,42 +168,15 @@ pub fn char_device_numbers() -> Vec<(String, u32, u32)> {
     entries
 }
 
-/// Fixed node table: name, kind and POSIX permissions.
-const NODES: [(&str, DevKind, u32); 11] = [
-    ("console", DevKind::Console, CONSOLE_PERMISSIONS),
-    ("full", DevKind::Full, DEVICE_PERMISSIONS),
-    ("null", DevKind::Null, DEVICE_PERMISSIONS),
-    ("ptmx", DevKind::Ptmx, DEVICE_PERMISSIONS),
-    ("random", DevKind::Random, DEVICE_PERMISSIONS),
-    ("tty", DevKind::Console, CONSOLE_PERMISSIONS),
-    ("tty0", DevKind::Console, CONSOLE_PERMISSIONS),
-    ("tty1", DevKind::Console, CONSOLE_PERMISSIONS),
-    ("ttyS0", DevKind::Console, CONSOLE_PERMISSIONS),
-    ("urandom", DevKind::Random, DEVICE_PERMISSIONS),
-    ("zero", DevKind::Zero, DEVICE_PERMISSIONS),
-];
-
-/// Behavior of one device node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DevKind {
-    Null,
-    Zero,
-    Full,
-    Random,
-    Console,
-    /// `/dev/ptmx`; real opens are intercepted by the descriptor layer.
-    Ptmx,
-}
-
 /// One character device inode.
 struct DevInode {
     ino: Ino,
     meta: DeviceMeta,
-    kind: DevKind,
+    kind: FixedKind,
 }
 
 impl DevInode {
-    fn new(ino: Ino, kind: DevKind, permissions: u32) -> Self {
+    fn new(ino: Ino, kind: FixedKind, permissions: u32) -> Self {
         Self {
             ino,
             meta: DeviceMeta::new(Mode::new(S_IFCHR | permissions)),
@@ -289,26 +247,26 @@ impl Inode for DevInode {
 
     fn read(&self, _offset: u64, buffer: &mut [u8]) -> KernelResult<usize> {
         match self.kind {
-            DevKind::Null => Ok(0),
-            DevKind::Zero | DevKind::Full => {
+            FixedKind::Null => Ok(0),
+            FixedKind::Zero | FixedKind::Full => {
                 buffer.fill(0);
                 Ok(buffer.len())
             }
-            DevKind::Random => {
+            FixedKind::Random => {
                 self.fill_random(buffer);
                 Ok(buffer.len())
             }
-            DevKind::Console => Self::read_console(buffer),
-            DevKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
+            FixedKind::Console => Self::read_console(buffer),
+            FixedKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 
     fn write(&self, _offset: u64, data: &[u8]) -> KernelResult<usize> {
         match self.kind {
-            DevKind::Full => Err(KernelError::NoSpaceLeft),
-            DevKind::Console => Self::write_console(data),
-            DevKind::Null | DevKind::Zero | DevKind::Random => Ok(data.len()),
-            DevKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
+            FixedKind::Full => Err(KernelError::NoSpaceLeft),
+            FixedKind::Console => Self::write_console(data),
+            FixedKind::Null | FixedKind::Zero | FixedKind::Random => Ok(data.len()),
+            FixedKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 }
@@ -474,6 +432,14 @@ impl Inode for DevDirectory {
             return Ok(link);
         }
         if self.prefix.is_empty() {
+            if let Some((index, link)) = super::static_links()
+                .iter()
+                .enumerate()
+                .find(|(_, link)| link.name == name)
+            {
+                let ino = Ino::new(FIRST_NODE_INO + catalog_len() + index as u64);
+                return Ok(links::static_link(ino, link.target));
+            }
             return block::lookup(name).ok_or(KernelError::NotFound);
         }
         Err(KernelError::NotFound)
@@ -498,6 +464,14 @@ impl Inode for DevDirectory {
             entries.push(DirEntry::new(name, ino, FileType::Symlink));
         }
         if self.prefix.is_empty() {
+            for (index, link) in super::static_links().iter().enumerate() {
+                let ino = Ino::new(FIRST_NODE_INO + catalog_len() + index as u64);
+                entries.push(DirEntry::new(
+                    String::from(link.name),
+                    ino,
+                    FileType::Symlink,
+                ));
+            }
             for (name, ino) in block::dir_entries() {
                 entries.push(DirEntry::new(name, ino, FileType::BlockDevice));
             }
@@ -550,130 +524,42 @@ impl Inode for DevDirectory {
     }
 }
 
+/// Number of fixed tree entries before static links (nodes + static dirs).
+fn catalog_len() -> u64 {
+    let catalog = catalog::catalog();
+    (catalog.nodes.len() + catalog.dirs.len()) as u64
+}
+
 /// Materialize the fixed node tree.
 pub(super) fn build_tree() -> InodeRef {
+    let catalog = catalog::catalog();
     let mut children = BTreeMap::new();
-    for (index, (name, kind, permissions)) in NODES.iter().enumerate() {
+    for (index, node) in catalog.nodes.iter().enumerate() {
         let ino = Ino::new(FIRST_NODE_INO + index as u64);
         children.insert(
-            String::from(*name),
-            Arc::new(DevInode::new(ino, *kind, *permissions)) as InodeRef,
+            String::from(node.name),
+            Arc::new(DevInode::new(ino, node.kind, node.permissions)) as InodeRef,
         );
     }
-    // `/dev/pts` is an empty static directory: the descriptor layer resolves
-    // `/dev/pts/N` before walking the VFS, so no dynamic nodes are needed.
-    let pts_ino = Ino::new(FIRST_NODE_INO + NODES.len() as u64);
-    children.insert(
-        String::from("pts"),
-        Arc::new(DevDirectory {
-            ino: pts_ino,
-            meta: Arc::new(DeviceMeta::new(Mode::new(S_IFDIR | 0o755))),
-            children: BTreeMap::new(),
-            prefix: String::from("pts"),
-        }) as InodeRef,
-    );
-    // `/dev/shm` is a mount point for the tmpfs that the boot script mounts
-    // after devtmpfs.
-    let shm_ino = Ino::new(FIRST_NODE_INO + NODES.len() as u64 + 1);
-    children.insert(
-        String::from("shm"),
-        Arc::new(DevDirectory {
-            ino: shm_ino,
-            meta: Arc::new(DeviceMeta::new(Mode::new(S_IFDIR | 0o1777))),
-            children: BTreeMap::new(),
-            prefix: String::from("shm"),
-        }) as InodeRef,
-    );
-    // Standard Linux compatibility links. Bash process substitution and many
-    // tools open `/dev/fd/N`; `/dev/stdin|stdout|stderr` are part of the same
-    // `/proc/self/fd/N` contract.
-    let static_links = [
-        ("fd", "/proc/self/fd"),
-        ("stdin", "/proc/self/fd/0"),
-        ("stdout", "/proc/self/fd/1"),
-        ("stderr", "/proc/self/fd/2"),
-    ];
-    for (index, (name, target)) in static_links.iter().enumerate() {
-        let ino = Ino::new(FIRST_NODE_INO + NODES.len() as u64 + 2 + index as u64);
-        children.insert(String::from(*name), links::static_link(ino, target));
+    let dir_base = FIRST_NODE_INO + catalog.nodes.len() as u64;
+    for (index, dir) in catalog.dirs.iter().enumerate() {
+        let ino = Ino::new(dir_base + index as u64);
+        children.insert(
+            String::from(dir.name),
+            Arc::new(DevDirectory {
+                ino,
+                meta: Arc::new(DeviceMeta::new(Mode::new(S_IFDIR | (dir.mode & 0o7777)))),
+                children: BTreeMap::new(),
+                prefix: String::from(dir.name),
+            }) as InodeRef,
+        );
     }
     Arc::new(DevDirectory {
         ino: Ino::new(ROOT_INO),
-        meta: Arc::new(DeviceMeta::new(Mode::new(S_IFDIR | 0o755))),
+        meta: Arc::new(DeviceMeta::new(Mode::new(
+            S_IFDIR | (catalog.root_permissions & 0o7777),
+        ))),
         children,
         prefix: String::new(),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::DevFs;
-    use crate::char;
-    use crate::mount::MountFlags;
-    use crate::vfs::{FileSystem, FileType, S_IFCHR};
-
-    struct StubTpm;
-
-    impl CharDevice for StubTpm {}
-
-    #[test]
-    fn tpm0_is_registered_only_on_demand_with_linux_numbers() {
-        let device: Arc<dyn CharDevice> = Arc::new(StubTpm);
-        let mut completed = false;
-        for _ in 0..512 {
-            let _ = DevFs::unregister_tpm_device();
-            if DevFs::register_tpm_device(Arc::clone(&device)).is_err() {
-                continue;
-            }
-            let root = DevFs::new()
-                .mount("devtmpfs", MountFlags::empty())
-                .expect("devtmpfs mount");
-            let Ok(node) = root.lookup(DevFs::TPM_DEVICE_NAME) else {
-                let _ = DevFs::unregister_tpm_device();
-                continue;
-            };
-            let entry_ok = char::entry(DevFs::TPM_DEVICE_NAME).is_some_and(|entry| {
-                entry.major == DevFs::TPM_MAJOR && entry.minor == DevFs::TPM_MINOR
-            });
-            let numbers_ok = char_device_numbers().iter().any(|(name, major, minor)| {
-                name == DevFs::TPM_DEVICE_NAME
-                    && *major == DevFs::TPM_MAJOR
-                    && *minor == DevFs::TPM_MINOR
-            });
-            let duplicate = DevFs::register_tpm_device(Arc::clone(&device));
-            let node_ok = node.file_type() == FileType::CharDevice
-                && node.mode().get() == S_IFCHR | CHAR_PERMISSIONS
-                && node.ino() == char::entry(DevFs::TPM_DEVICE_NAME).map_or(Ino::new(0), |e| e.ino)
-                && entry_ok
-                && numbers_ok
-                && duplicate == Err(KernelError::AlreadyExists);
-            if !node_ok {
-                let _ = DevFs::unregister_tpm_device();
-                continue;
-            }
-            let removed = DevFs::unregister_tpm_device().is_ok();
-            let fresh = DevFs::new()
-                .mount("devtmpfs", MountFlags::empty())
-                .expect("devtmpfs mount");
-            if removed
-                && matches!(
-                    fresh.lookup(DevFs::TPM_DEVICE_NAME),
-                    Err(KernelError::NotFound)
-                )
-            {
-                completed = true;
-                break;
-            }
-        }
-        assert!(completed, "tpm0 registration test could not complete");
-        assert_eq!(DevFs::unregister_tpm_device(), Err(KernelError::NotFound));
-        let root = DevFs::new()
-            .mount("devtmpfs", MountFlags::empty())
-            .expect("devtmpfs mount");
-        assert!(matches!(
-            root.lookup(DevFs::TPM_DEVICE_NAME),
-            Err(KernelError::NotFound)
-        ));
-    }
 }

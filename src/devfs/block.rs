@@ -13,9 +13,8 @@ use kernel_core::{KernelError, KernelResult};
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::vfs::{FileType, Inode, InodeRef, S_IFBLK};
 
-use super::{
-    BLOCK_MAJOR, BLOCK_PERMISSIONS, DeviceMeta, FIRST_BLOCK_INO, MAX_BLOCK_NAME_LEN, links, nodes,
-};
+use super::catalog;
+use super::{DeviceMeta, FIRST_BLOCK_INO, MAX_BLOCK_NAME_LEN, links, nodes};
 
 /// One registered block device.
 #[derive(Clone)]
@@ -65,7 +64,9 @@ pub fn register_block_device(
         String::from(name),
         BlockEntry {
             ino,
-            meta: Arc::new(DeviceMeta::new(Mode::new(S_IFBLK | BLOCK_PERMISSIONS))),
+            meta: Arc::new(DeviceMeta::new(Mode::new(
+                S_IFBLK | catalog::catalog().block_permissions,
+            ))),
             device,
             size_bytes,
             read_only,
@@ -126,7 +127,7 @@ pub fn block_device_numbers(name: &str) -> Option<(u32, u32)> {
         .keys()
         .position(|key| key == name)
         .and_then(|index| u32::try_from(index).ok())
-        .map(|minor| (BLOCK_MAJOR, minor))
+        .map(|minor| (catalog::catalog().block_major, minor))
 }
 
 /// Declared size in bytes of a registered block device.

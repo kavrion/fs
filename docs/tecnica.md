@@ -1,6 +1,6 @@
 # kernel-fs — documentación técnica
 
-**Versión:** 0.19 · **Fecha:** 2026-12-20 · **Estado:** VFS partido en
+**Versión:** 0.20 · **Fecha:** 2026-12-29 · **Estado:** VFS partido en
 `vfs/{mod,node,file,permissions,walk,registry,tests}.rs` con permisos POSIX DAC
 (`Credentials`/`AccessMode`/`InodeMeta`), variantes `*_as`, root/capabilities y
 sticky; montajes partidos en `mount.rs` + `mount/{attrs,namespace,tree,tests}.rs`
@@ -9,18 +9,23 @@ validada no-op, `MountAttrUpdate`/`flags_from_mount_attrs` y
 `DetachedMountTree`/`OpenTree`; tmpfs partido en
 `tmpfs/{mod,node,inode,options,tests}.rs` con `mode=`/`size=` (octal, K/M/G
 binario, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo);
-CpioFs, procfs con `/proc/<pid>/ns/{mnt,uts}`, devtmpfs con registro global de
-bloques, caracteres y symlinks dinámicos (y `tty0` como alias de consola),
-devpts sobre la capa PTY, ext4 RO/RW (con `MountContext`, metadatos/xattrs/
-`mknod` persistentes vía `ext4-ro`, caché de inodos `Weak<InodeSlot>`, caché de
-bloques LRU con escritura diferida por barrera y coalescencia, y caché de
-directorios perezosa LRU de 16384 entradas con entradas `Ready`/`Pending` en
+CpioFs, ext4 RO/RW (con `MountContext`, metadatos/xattrs/`mknod` persistentes
+vía `ext4-ro`, caché de inodos `Weak<InodeSlot>`, caché de bloques LRU con
+escritura diferida por barrera y coalescencia, y caché de directorios perezosa
+LRU de 16384 entradas con entradas `Ready`/`Pending` en
 `ext4_fs/dir_cache.rs`), vfat FAT12/16/32 read-write con LFN UTF-16LE,
-timestamps de tmpfs desde `realtime_epoch` + uptime, 9p RW, overlay RW y sysfs
-con `lo`/`eth0` en `net`; cgroup2 con atributos core, `memory.*`/`pids.*`/
-`cpu.*`, `cgroup.events` con hook `set_event_hook` (`Populated`/`Frozen`/
-`Removed`, sin locks), `cpu.stat` con `CpuTimes` y hook,
-`Cgroup2Mount`/`CgroupHandle` y `pids.events` estable; 406 tests de host.
+timestamps de tmpfs desde `realtime_epoch` + uptime, 9p RW, overlay RW,
+ISO9660, SquashFS y btrfs en sonda; **280 tests de host**. Las vistas Linux
+`/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg` se movieron a
+`repos/abi-linux/src/linux_views/`; `kernel-fs` conserva contenedores VFS
+neutrales, hooks (`set_root_hook`, `ProcIdentity`/`set_proc_identity`,
+`DevPtsConventions`, `StaticLink`, `DevCatalog`, snapshots sysfs/input/net/DRM/
+VT, hooks cgroup2) y fallbacks mínimos neutrales (`sysfs/fallback.rs`,
+`devfs/catalog.rs`); `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/Cgroup2Fs
+(solo tmpfs/DevFs neutral). `MountFlags` es neutral e incluye `NOSYMFOLLOW`; la
+decodificación Linux (`MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at`) vive en
+`abi-linux/src/dispatch/fs/`, y `dev_t` neutral en
+`kernel_fs::vfs::{device_number,device_parts}`.
 
 El detalle está dividido por dominio. Este archivo solo indexa; no repite
 contratos ni tablas de operaciones.
@@ -31,7 +36,7 @@ contratos ni tablas de operaciones.
 |---|---|---|
 | [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) | Arquitectura, mapa de módulos, contrato de `Inode` (metadatos/enlaces/xattrs/`mknod`), permisos POSIX DAC (`Credentials`/`AccessMode`/`InodeMeta`, root/capabilities/sticky y variantes `*_as`), identidad de caché e invalidación, CpioFs, resolución de paths, montajes (`MountNamespace` clonable, propagación no-op, `MountAttrUpdate`, `DetachedMountTree`/`OpenTree`) y `Vfs` sobre el namespace. | Para consumir el VFS, añadir un filesystem o depurar un path, permiso o montaje. |
 | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) | tmpfs (symlinks, hard links, FIFOs, metadatos, rename, xattrs y opciones `mode=`/`size=` con contabilidad), procfs (incluidos `/proc/<pid>/ns/{mnt,uts}`), devtmpfs (nodos de carácter con `tty0`, registro de bloque y symlinks dinámicos), devpts sobre la capa PTY, overlay, ext4 RO/RW con metadatos/xattrs/`mknod` persistentes, vfat FAT12/16/32 read-write con LFN UTF-16LE, btrfs, 9P2000.L read-write, cgroup2 (`memory.*`/`pids.*`/`cpu.*`, `cgroup.events`/hooks, `Cgroup2Mount`/`CgroupHandle`) y sysfs (`lo`/`eth0` en `net`). | Para entender o modificar el comportamiento de un driver concreto. |
-| [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) | Contrato de errores, suite de host (406 tests, cgroup2 26) y limitaciones/próximos pasos. | Para validar un cambio, revisar deuda o planificar F3. |
+| [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) | Contrato de errores, suite de host (280 tests en `kernel-fs`; los tests de vistas Linux están en `abi-linux`) y limitaciones/próximos pasos. | Para validar un cambio, revisar deuda o planificar F3. |
 
 ## Regla de lectura
 
@@ -62,6 +67,7 @@ contratos ni tablas de operaciones.
 - `mount/attrs.rs` usa los bits neutrales de `kavrion_abi::mount` (`RDONLY`,
   `NOSUID`, `NODEV`, `NOEXEC`, `ATIME_MASK`, `RELATIME`, `NOATIME`,
   `STRICTATIME`, `NODIRATIME`, `IDMAP`, `NOSYMFOLLOW`).
-- `/proc/sys/kernel/ostype` es configurable con
-  `ProcFs::set_proc_ostype`/`proc_ostype`: default
-  `kavrion_abi::identity::PRODUCT` (`Kavrion`) y `Linux` en el perfil compat.
+- `/proc/sys/kernel/ostype` y el resto de la identidad de la vista `/proc` se
+  instalan desde `abi-linux/src/linux_views/` (`ProcIdentity`/
+  `set_proc_identity`); el fallback neutral de `kernel-fs` no fija semántica
+  Linux.

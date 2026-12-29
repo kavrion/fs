@@ -1,5 +1,16 @@
 # kernel-fs — filesystems
 
+> **Actualización 2026-12-29:** este documento conserva el detalle de los
+> drivers. Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y
+> `/dev/kmsg` se movieron a `repos/abi-linux/src/linux_views/` (junto con sus
+> tests): en `kernel-fs` quedan contenedores neutrales con hooks
+> (`set_root_hook`, `ProcIdentity`/`set_proc_identity`, `DevPtsConventions`,
+> `StaticLink`, `DevCatalog`, snapshots y hooks cgroup2) y fallbacks mínimos
+> (`sysfs/fallback.rs`, `devfs/catalog.rs`). Las secciones de procfs, devpts,
+> cgroup2 y sysfs describen el comportamiento que ahora implementa `abi-linux`.
+> `kernel-fs` suma 280 tests de host. `vfs::init` ya no monta
+> ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo tmpfs/DevFs neutral).
+
 Volver al [índice](../tecnica.md).
 
 ## 1. tmpfs
@@ -167,8 +178,9 @@ dinámicos consultan el backend en `read`/`readdir`/`lookup`, mientras que
 `kavrion_abi::identity::VERSION_LINE` (`Kavrion version 0.1.0-kavrion (Kavrion) #1
 Kavrion 0.1.0`); `/proc/sys/kernel/{osrelease,version}` usan las constantes de
 identidad (`OS_RELEASE="0.1.0-kavrion"`, `VERSION_SYSCTL="#1 Kavrion 0.1.0"`) y
-`/proc/sys/kernel/ostype` usa `ProcFs::proc_ostype()` (configurable con
-`set_proc_ostype`), con default `kavrion_abi::identity::PRODUCT` (`Kavrion`);
+`/proc/sys/kernel/ostype` se instala desde `abi-linux/src/linux_views/proc/`
+(`ProcIdentity`/`set_proc_identity`), con `Kavrion` en nativo y `Linux` en
+compat;
 el perfil compat lo fija a `abi_linux::identity::SYSNAME` (`Linux`).
 
 Archivos soportados: `uptime`, `meminfo`, `version`, `cmdline`, `filesystems`,
@@ -864,7 +876,9 @@ controladores reales: los límites se almacenan y se leen, pero no se aplican.
 La implementación se divide en `src/cgroup2/mod.rs` (declaraciones y
 re-exportaciones), `attr.rs` (nombres, payloads y validación), `state.rs`
 (árbol y estado por nodo), `inode.rs` (VFS y montaje) y `hooks.rs` (callbacks
-de PID). Los tests viven en `src/cgroup2/tests.rs` y `src/cgroup2/tests/`.
+de PID). Los tests de la vista Linux se movieron a
+`repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el
+contenedor y los hooks.
 
 ### Atributos core
 

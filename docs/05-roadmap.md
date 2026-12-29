@@ -62,8 +62,9 @@ Además de la deuda anterior, el estado de los pendientes obligatorios
 
 1. Identidad Kavrion sin romper la ABI Linux: cerrada con
    `kavrion_abi::identity` (`PRODUCT="Kavrion"`, release `0.1.0-kavrion`,
-   `VERSION_LINE` de Kavrion; `/proc/sys/kernel/ostype` es configurable con
-   `set_proc_ostype`/`proc_ostype`, default `Kavrion` y `Linux` en compat); verificada en VM
+   `VERSION_LINE` de Kavrion; la identidad de `/proc` se instala desde
+   `abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity`
+   (`ostype` `Kavrion` en nativo y `Linux` en compat)); verificada en VM
    con `uname -a`, `hostnamectl` y `/proc/sys/kernel/osrelease`.
 2. Tiempo de arranque: cerrado con la caché de directorios de ext4; QEMU/OVMF/KVM
    baja de ~41 s a ~28 s de pared (kernel ~0.25 s, userspace dominante).

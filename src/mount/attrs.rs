@@ -1,11 +1,9 @@
-//! Neutral mount attribute translation for `fsmount(2)` and `mount_setattr(2)`.
+//! Neutral mount attribute translation and updates.
 //!
 //! `kavrion-abi` exposes the neutral attribute bit values; this module maps
-//! them to the internal [`MountFlags`] and applies `mount_setattr` style
-//! `set`/`clear` updates. Clearing uses the same neutral attribute bit values
-//! in a second mask. `NOSYMFOLLOW` is accepted and ignored because the flat VFS
-//! has no per-mount symlink-follow flag, and `IDMAP` is rejected until user
-//! namespaces exist.
+//! them to the internal [`MountFlags`] and applies `set`/`clear` attribute
+//! updates. Clearing uses the same neutral attribute bit values in a second
+//! mask. `IDMAP` is rejected until user namespaces exist.
 
 use kavrion_abi::mount;
 use kernel_core::{KernelError, KernelResult};
@@ -55,10 +53,9 @@ pub fn validate_mount_attrs(attrs: u32) -> KernelResult<()> {
     validate_set_atime(attrs)
 }
 
-/// Translate a `fsmount(2)` attribute mask into internal mount flags.
+/// Translate a neutral mount attribute mask into internal mount flags.
 ///
-/// The absence of `NOATIME`/`STRICTATIME` selects `RELATIME`, matching the
-/// kernel's existing `mount_flags_from_attr` behavior.
+/// The absence of `NOATIME`/`STRICTATIME` selects `RELATIME`.
 pub fn flags_from_mount_attrs(attrs: u32) -> KernelResult<MountFlags> {
     validate_mount_attrs(attrs)?;
     let mut flags = MountFlags::empty();
@@ -82,10 +79,13 @@ pub fn flags_from_mount_attrs(attrs: u32) -> KernelResult<MountFlags> {
     } else if attrs & mount::STRICTATIME == 0 {
         flags |= MountFlags::RELATIME;
     }
+    if attrs & mount::NOSYMFOLLOW != 0 {
+        flags |= MountFlags::NOSYMFOLLOW;
+    }
     Ok(flags)
 }
 
-/// Requested attribute delta for `mount_setattr(2)`.
+/// Requested attribute delta for a mount attribute update.
 ///
 /// `set` and `clear` carry the same neutral mount attribute bit values; the
 /// two masks must be disjoint. Setting `NOATIME` or `STRICTATIME` selects that
@@ -122,7 +122,7 @@ impl MountAttrUpdate {
     }
 }
 
-/// Apply a `mount_setattr(2)` attribute update to `current`.
+/// Apply a mount attribute update to `current`.
 pub fn apply_mount_attr_update(
     current: MountFlags,
     set: u32,
@@ -138,6 +138,7 @@ pub fn apply_mount_attr_update(
         (mount::NODEV, MountFlags::NODEV),
         (mount::NOEXEC, MountFlags::NOEXEC),
         (mount::NODIRATIME, MountFlags::NODIRATIME),
+        (mount::NOSYMFOLLOW, MountFlags::NOSYMFOLLOW),
     ] {
         if clear & attr != 0 {
             clear_flags |= flag;
@@ -165,6 +166,7 @@ pub fn apply_mount_attr_update(
         (mount::NODEV, MountFlags::NODEV),
         (mount::NOEXEC, MountFlags::NOEXEC),
         (mount::NODIRATIME, MountFlags::NODIRATIME),
+        (mount::NOSYMFOLLOW, MountFlags::NOSYMFOLLOW),
     ] {
         if set & attr != 0 {
             set_flags |= flag;
@@ -200,7 +202,10 @@ mod tests {
             flags_from_mount_attrs(mount::STRICTATIME).unwrap(),
             MountFlags::empty()
         );
-        assert!(flags_from_mount_attrs(mount::NOSYMFOLLOW).is_ok());
+        assert_eq!(
+            flags_from_mount_attrs(mount::NOSYMFOLLOW).unwrap(),
+            MountFlags::RELATIME | MountFlags::NOSYMFOLLOW
+        );
     }
 
     #[test]
@@ -286,5 +291,15 @@ mod tests {
                 .err(),
             Some(KernelError::InvalidArgument)
         );
+
+        let symfollow = MountAttrUpdate::new(mount::NOSYMFOLLOW, 0)
+            .apply(relatime)
+            .unwrap();
+        assert!(symfollow.contains(MountFlags::NOSYMFOLLOW));
+        let sym_nofollow = MountAttrUpdate::new(0, mount::NOSYMFOLLOW)
+            .apply(symfollow)
+            .unwrap();
+        assert!(!sym_nofollow.contains(MountFlags::NOSYMFOLLOW));
+        assert!(sym_nofollow.contains(MountFlags::RELATIME));
     }
 }
