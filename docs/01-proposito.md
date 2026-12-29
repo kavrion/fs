@@ -12,8 +12,10 @@ perfil compat monta además las vistas Linux), y la que integra ext4 RO/RW de
 UTF-16LE, 9P2000.L, overlay, ISO9660, SquashFS, particiones y btrfs en sonda.
 Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg`
 viven en `repos/abi-linux/src/linux_views/` y se instalan en los contenedores
-neutrales con hooks; `kernel-fs` conserva fallbacks mínimos para tests nativos
-(`sysfs/fallback.rs`, `devfs/catalog.rs`).
+neutrales con hooks; `kernel-fs` conserva fallbacks neutrales vacíos
+(`sysfs/fallback.rs`, `devfs/catalog.rs`), el catálogo de dispositivos de test
+vive en `repos/services/src/vfs/state/test_support.rs` y el catálogo/parser
+Linux de devtmpfs y `uevent` viven en `repos/abi-linux/src/linux_views/`.
 
 ## Capa
 

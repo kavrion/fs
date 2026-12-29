@@ -253,8 +253,8 @@ impl Inode for BlockInode {
             crate::block::read_sectors(self.device.as_ref(), offset / SECTOR_SIZE, buffer)?;
             return Ok(buffer.len());
         }
-        // Linux block-device reads accept arbitrary offsets and lengths;
-        // read the covering 512-byte sectors and slice the requested range.
+        // Block-device reads accept arbitrary offsets and lengths; read the
+        // covering 512-byte sectors and slice the requested range.
         let first = offset / SECTOR_SIZE;
         let last = (end - 1) / SECTOR_SIZE;
         let count = usize::try_from(last - first + 1).map_err(|_| KernelError::InvalidArgument)?;
@@ -295,9 +295,9 @@ impl Inode for BlockInode {
             return Ok(data.len());
         }
         // Unaligned block-device writes are read-modify-write of the boundary
-        // sectors, matching Linux's buffered block-device semantics (tools such
-        // as tune2fs and resize2fs update individual superblock fields). Any
-        // full sectors between the two boundary fragments are written as one
+        // sectors, matching buffered block-device semantics (tools such as
+        // tune2fs and resize2fs update individual superblock fields). Any full
+        // sectors between the two boundary fragments are written as one
         // contiguous request instead of one 512-byte transaction per sector.
         let sector = SECTOR_SIZE as usize;
         let len = data.len();

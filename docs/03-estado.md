@@ -7,15 +7,19 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `repos/abi-linux/src/linux_views/` (junto con sus 130+ tests); `kernel-fs`
   conserva contenedores VFS neutrales, hooks (`set_root_hook`, hooks de
   raíz/reset de devpts, `StaticLink`, `DevCatalog`, snapshots
-  sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
-  (`sysfs/fallback.rs`, `devfs/catalog.rs`); `ProcIdentity`/
+  sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks neutrales vacíos
+  (`sysfs/fallback.rs` = raíz vacía; `devfs/catalog.rs` = catálogo vacío con
+  números a cero); el catálogo de test vive en
+  `repos/services/src/vfs/state/test_support.rs`, el catálogo Linux de devtmpfs
+  en `repos/abi-linux/src/linux_views/devfs/` y el parser/validación de `uevent`
+  en `repos/abi-linux/src/linux_views/sysfs/uevent.rs`; `ProcIdentity`/
   `set_proc_identity`, `DevPtsConventions` y el resto de contratos Linux
   viven en `abi-linux`. Los párrafos siguientes de este
   documento sobre procfs/sysfs/devpts/cgroup2 describen el comportamiento que
   ahora implementa `repos/abi-linux/src/linux_views/`; `kernel-fs` aporta los
   contenedores y hooks. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/
   Cgroup2Fs (solo tmpfs/DevFs neutral). La suite de host de `kernel-fs` suma
-  **280 tests**.
+  **285 tests**.
 - VFS, normalización de paths, montajes, tmpfs, `CpioFs`, identidad de caché y
   política `cache_sharable`/`shared_writable`, VFS partido con permisos POSIX
   DAC, namespaces de montaje clonables, atributos/árboles de montaje y tmpfs
@@ -29,7 +33,8 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   symlink y copy-up de modo/owner/tiempos con getters efectivos upper/lower.
   `dirfd`, `flock` y los locks POSIX viven en `kernel`.
 - F3.1-c: tmpfs crea con `mknod` ficheros regulares vacíos, FIFOs, sockets y
-  nodos char/block con `dev_t` (con emulación de `null`/`zero`/`full`/
+  nodos char/block con identificador de dispositivo neutral `device_number`
+  (con emulación de `null`/`zero`/`full`/
   `random`/`urandom`); overlay añade `hard_link`,
   `take_child`/`put_child` (rename de ficheros, `EXDEV` en directorios),
   `materialize_upper` y xattrs con copy-up. La apertura de una FIFO se resuelve
@@ -54,8 +59,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `nofollow`. `symlinkat(2)`/`readlinkat(2)` sobre `/dev` dejan de devolver
   `ENOSYS`.
 - F3.3-b y F3.3-c: cliente 9P2000.L read-write (`NinePFs`, `NinePInode`, `Qid`,
-  `NinePChannel`), dividido en `ninep.rs`, `ninep/proto.rs`, `ninep/inode.rs` y
-  `ninep/tests.rs`. El transporte virtio-9p legacy vive en
+  `NinePChannel`), dividido en `ninep.rs`, `ninep/proto.rs`, `ninep/wire.rs`,
+  `ninep/inode.rs` y `ninep/tests.rs`; `wire.rs` aísla constantes wire 9P2000.L
+  y la tabla `Rlerror` como codec de protocolo documentado. El transporte virtio-9p legacy vive en
   `repos/services/src/virtio_9p.rs`; este crate
   aporta el protocolo, los fids y el análisis de mensajes. Cubre create, mkdir,
   mknod (solo REG/FIFO), unlink/rmdir, symlink/readlink, hard links, rename
@@ -80,7 +86,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `repos/abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity` (`ostype`
   `Kavrion` en nativo y `Linux` en compat). `MountPoint::id` da identidad estable a
   cada montaje para `statx` y `fdinfo`.
-- devtmpfs: árbol estático de once nodos de carácter, entre ellos `tty0` como
+- devtmpfs (vista Linux en `abi-linux/src/linux_views/devfs/`; el contenedor
+  neutral de `kernel-fs` usa el catálogo vacío de `devfs/catalog.rs` y sin
+  números): árbol estático de once nodos de carácter, entre ellos `tty0` como
   alias de consola (`major` 4, `minor` 0), más los dispositivos de bloque
   y los nodos de carácter dinámicos de sus registros globales. No hay hotplug
   ni `uevent`, pero registrar o retirar un bloque o un carácter cambia
@@ -127,7 +135,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   inodo devuelto y todos los handles vivos del mismo inodo ven el cambio, que
   sobrevive a remontajes. `set_mode` conserva `S_IFMT` y los setters devuelven
   `EROFS` si el dispositivo no es escribible o el montaje es RO. `mknod` crea
-  REG/FIFO/char/block/socket en RW y persiste `dev_t` en `i_block[0]`; los
+  REG/FIFO/char/block/socket en RW y persiste el campo de dispositivo ext4 en
+  `i_block[0]` (el `st_dev`/`st_rdev` Linux y la decodificación de `dev_t` en
+  `mknod` se hacen en `repos/abi-linux/src/dispatch/fs/meta.rs`); los
   xattrs son persistentes (ibody o bloque externo, incluidos `trusted.*`,
   `security.capability` y ACLs `system.posix_acl_*`). Sin journal/replay: las
   imágenes sucias o con `INCOMPAT_RECOVER` se rechazan con `EIO` y el orden
@@ -150,8 +160,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   `uid`/`gid`/modo de esclavos, `read`/`write` devuelven `ENXIO` y las
   mutaciones de namespace/`truncate` devuelven `EROFS` (salvo
   `set_mode`/`set_owner` de esclavos).
-- btrfs: superbloque y sonda; árboles chunk/root/extent pendientes. El btrfs
-  real y LUKS quedan fuera del MVP.
+- btrfs: superbloque y sonda; auditoría de formato on-disk, sin ABI de
+  userspace. Árboles chunk/root/extent pendientes; el btrfs real y LUKS quedan
+  fuera del MVP.
 - overlay: funcional read/write sobre dos `InodeRef` (lower RO + upper RW) con
   whiteouts `.wh.<name>` y copy-up de ficheros; crea los directorios upper que
   falten al modificar un subárbol lower y copia modo, owner, `atime`/`mtime` y
@@ -170,8 +181,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   publican un directorio padre virtio `device/` (`subsystem` a
   `/sys/bus/virtio`, `uevent` `PCI_SLOT_NAME=0000:00:01.0` y atributos PCI
   `0x1af4`/`0x1050`/revisión `0x01`) para libdrm; `size` de bloque queda
-  visible también a través del symlink de clase. `uevent` es `0644`: valida
-  acciones/UUID/argumentos, acepta `truncate` y llama al hook
+  visible también a través del symlink de clase. `uevent` es `0644`: la vista
+  Linux (`repos/abi-linux/src/linux_views/sysfs/uevent.rs`) valida
+  acciones/UUID/argumentos, acepta `truncate` y llama al hook neutral
   `set_uevent_hook` con `Uevent { action, devpath, subsystem, devname, major,
   minor, uuid }`; el resto de mutaciones devuelve `EROFS`. El inventario de
   block sale de devfs; `lo`/`eth0` y `event0..eventN` salen de los hooks

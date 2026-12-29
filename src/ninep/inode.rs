@@ -169,7 +169,7 @@ impl Inode for NinePInode {
             return Err(KernelError::NotADirectory);
         }
         let fid = self.state.walk_path(&self.path)?;
-        self.state.open(fid.fid(), O_RDONLY)?;
+        self.state.open(fid.fid(), OPEN_FLAG_RDONLY)?;
         let max = self.state.max_read();
         let mut offset = 0u64;
         let mut entries = Vec::new();
@@ -201,7 +201,7 @@ impl Inode for NinePInode {
             return Ok(0);
         }
         let fid = self.state.walk_path(&self.path)?;
-        self.state.open(fid.fid(), O_RDONLY)?;
+        self.state.open(fid.fid(), OPEN_FLAG_RDONLY)?;
         let max = self.state.max_read() as usize;
         let mut total = 0usize;
         while total < buf.len() {
@@ -232,7 +232,7 @@ impl Inode for NinePInode {
             _ => {}
         }
         let fid = self.state.walk_path(&self.path)?;
-        self.state.open(fid.fid(), O_WRONLY)?;
+        self.state.open(fid.fid(), OPEN_FLAG_WRONLY)?;
         let max = self.state.max_write() as usize;
         let mut total = 0usize;
         while total < data.len() {
@@ -283,9 +283,13 @@ impl Inode for NinePInode {
         path::validate_name(name)?;
         let child = join_path(&self.path, name);
         let mode = FileType::File.to_mode() | (mode.get() & 0o7777);
-        let attr = self
-            .state
-            .lcreate(&self.path, name, O_WRONLY | O_CREAT, mode, 0)?;
+        let attr = self.state.lcreate(
+            &self.path,
+            name,
+            OPEN_FLAG_WRONLY | OPEN_FLAG_CREAT,
+            mode,
+            0,
+        )?;
         Ok(Arc::new(Self::new(&self.state, child, attr)))
     }
 
@@ -326,7 +330,7 @@ impl Inode for NinePInode {
             return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
-        self.state.unlinkat(&self.path, name, AT_REMOVEDIR)
+        self.state.unlinkat(&self.path, name, UNLINK_AT_REMOVEDIR)
     }
 
     fn symlink(&self, name: &str, target: &str) -> KernelResult<InodeRef> {

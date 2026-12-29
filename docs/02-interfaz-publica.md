@@ -7,10 +7,17 @@
 > neutrales (`ProcFs`/`SysFs`/`DevPtsFs`/`Cgroup2Fs`/`DevFs`) y hooks
 > (`set_root_hook`, hooks de raíz/reset de devpts, `StaticLink`, `DevCatalog`,
 > snapshots, hooks cgroup2); `ProcIdentity`/`set_proc_identity` y
-> `DevPtsConventions` viven en `abi-linux`. `MountFlags` es neutral con
-> `NOSYMFOLLOW` y
-> `MountRequest`/`UmountRequest` son neutrales en services, con la
-> decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at` en `abi-linux`.
+> `DevPtsConventions` viven en `abi-linux`. El catálogo Linux de devtmpfs está
+> en `repos/abi-linux/src/linux_views/devfs/`, el de test en
+> `repos/services/src/vfs/state/test_support.rs` y el parser/validación de
+> `uevent` en `repos/abi-linux/src/linux_views/sysfs/uevent.rs` (en
+> `kernel-fs` solo queda `Uevent`/`UeventAction`/hook). `MountFlags` es neutral
+> con `NOSYMFOLLOW` y `MountRequest`/`UmountRequest` son neutrales en services,
+> con la decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at` en
+> `abi-linux`. El identificador de dispositivo neutral empaqueta
+> `(major << 32) | minor`; la conversión a `st_dev`/`st_rdev` Linux
+> (`encode_linux_dev`) y la decodificación de `dev_t` en `mknod` viven en
+> `abi-linux/src/dispatch/fs/meta.rs`.
 
 Detalle canónico: [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) y
 [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) (índice de
@@ -51,7 +58,7 @@ subpáginas por driver).
 - `tmpfs`: `Tmpfs` funcional en RAM con directorios, ficheros, symlinks y FIFOs;
   lectura, escritura, truncado, `lookup`, `readdir`, `unlink`, `rmdir`,
   `mknod` (`S_IFREG`, `S_IFIFO`, `S_IFCHR`, `S_IFBLK` y `S_IFSOCK`; guarda
-  `dev` para char/block y emula `null`/`zero`/`full`/`random`/`urandom`; tipo
+  `device_number` neutral para char/block y emula `null`/`zero`/`full`/`random`/`urandom`; tipo
   0, directorio o symlink `EINVAL`),
   `readdir_cached` con snapshot compartido invalidado por mutaciones de
   namespace, `symlink`/`readlink`, hard links con `nlink`, `take_child`/`put_child` para
@@ -59,9 +66,10 @@ subpáginas por driver).
   `user.*` (nombre <= 255 bytes, valor/lista <= 64 KiB, presupuesto de 64 KiB
   por inodo y flags `CREATE`/`REPLACE`). Opciones de montaje con
   `TmpfsMountOptions`/`parse_mount_options`/`parse_octal_mode`/`parse_size`:
-  `mode=` octal (≤ `0o7777`) y `size=` con sufijos binarios `K`/`M`/`G`
-  (case-insensitive), opciones desconocidas ignoradas y duplicados con el último
-  valor; `with_options`/`with_mount_data`/`apply_mount_options`/
+  `mode=` octal (≤ `0o7777`), `size=` con sufijos binarios `K`/`M`/`G` o
+  porcentaje, `uid=`/`gid=`/`nr_inodes=`, opciones desconocidas ignoradas y
+  duplicados con el último valor; el default neutral de la raíz es `0o755` y el
+  perfil Linux inyecta `mode=1777` en `sys_mount` cuando falta; `with_options`/`with_mount_data`/`apply_mount_options`/
   `apply_mount_data`/`mount_with_data` las aplican. La contabilidad
   `used_bytes()`/`size_limit()` cuenta solo bytes vivos de ficheros regulares,
   devuelve `ENOSPC` al superar `size=` y comprueba `EFBIG` del tope por fichero
@@ -98,7 +106,8 @@ subpáginas por driver).
   `ext4-ro::Ext4::set_inode_*` y `set_xattr`; el `InodeSlot` compartido se
   actualiza con el inodo devuelto, de modo que sobreviven a remontajes y en RO
   los setters devuelven `EROFS`. `mknod` soporta REG/FIFO/char/block/socket y
-  persiste `dev_t` en `i_block[0]`; los xattrs incluyen `trusted.*`,
+  persiste el campo de dispositivo ext4 (codificado desde `(major, minor)`
+  neutrales) en `i_block[0]`; los xattrs incluyen `trusted.*`,
   `security.capability` y ACLs `system.posix_acl_*` (ibody o bloque externo).
   Los nanosegundos no se persisten (segundos). `Ext4Device` incorpora una caché
   de bloques de 4 KiB por montaje (2 MiB, LRU, read-ahead de 32 KiB,
@@ -130,21 +139,26 @@ subpáginas por driver).
   (`136:N`, `0o620`) con `uid`/`gid`/modo mutables por número; `read`/`write`
   de los nodos sintéticos devuelven `ENXIO` y las mutaciones de namespace o
   `truncate` devuelven `EROFS` (salvo `set_mode`/`set_owner` de esclavos).
-  `reset_slave_metadata` limpia la metadata al liberar el par PTY.
+  `reset_slave_metadata` limpia la metadata al liberar el par PTY. Esta
+  descripción corresponde a la vista Linux en
+  `repos/abi-linux/src/linux_views/devpts/`; `kernel-fs` conserva el contenedor
+  y los hooks.
 - `btrfs`: `BtrfsSuperblock`, `probe` y `mount_ro` (magic `_BHRfS_M` y
   `NotSupported`).
 - `ninep`: `NinePFs`/`NinePInode` y `Qid`, un cliente 9P2000.L read-write
   sobre un `NinePChannel` inyectable, dividido en `ninep.rs` (fachada),
-  `ninep/proto.rs` (mensajes, reader/writer y fids temporales) y
+  `ninep/proto.rs` (mensajes, reader/writer y fids temporales),
+  `ninep/wire.rs` (constantes wire 9P2000.L y tabla `Rlerror`) y
   `ninep/inode.rs`. Negocia `msize` hasta 8192, adjunta la raíz con `Tattach`
   y resuelve `Twalk`/`Tlopen`/`Tread`/`Treaddir`/`Tgetattr`/`Tclunk` además de
   `Tlcreate`, `Tsymlink`, `Tmknod`, `Treadlink`, `Tsetattr`, `Tfsync`, `Tlink`,
   `Tmkdir`, `Trenameat`, `Tunlinkat` y `Twrite` (troceado a `msize - 23`);
-  `readdir` usa offsets y los errores `Rlerror` se mapean a errno. `NinePInode`
+  `readdir` usa offsets y los errores `Rlerror` se mapean a `KernelError`
+  neutrales desde `ninep/wire.rs`. `NinePInode`
   implementa create/mkdir/mknod (REG/FIFO)/unlink/rmdir/symlink/hard_link/
   rename/write/truncate/set_mode/set_owner/set_times; los xattrs devuelven
   `NotSupported` y `cache_id` sigue siendo `None`.
-- `procfs`: `ProcFs` con backend dinámico inyectable (`ProcBackend`):
+- `procfs` (vista Linux en `repos/abi-linux/src/linux_views/proc/`; `kernel-fs` conserva `ProcFs`/hook): `ProcFs` con backend dinámico inyectable (`ProcBackend`):
   `uptime`, `meminfo`, `version`, `cmdline`, `filesystems`, `mounts`,
   `/proc/<pid>/{stat,status,cmdline,maps,exe,fd,fdinfo,cgroup,loginuid,uid_map,limits}`,
   `/proc/sys/kernel/{hostname,domainname,ostype,osrelease,version,cap_last_cap,random/boot_id}`,
@@ -172,11 +186,15 @@ subpáginas por driver).
   `release_device_mapping` cuentan páginas por VMA y por copia de `fork`.
   También expone `CharDirEntry` para `readdir`. `Inode::char_device()` es el
   enlace entre devtmpfs y la capa de descriptores.
-- `devfs`: `DevFs`, devtmpfs dividido en `devfs/{mod,nodes,block,links}.rs`:
-  nodos de carácter fijos (`null`, `zero`, `full`, `random`, `urandom`,
-  `console`, `tty`, `tty0`, `ttyS0`, `tty1`, `ptmx`; `tty0` es el alias de
-  consola con major 4, minor 0) y los directorios `pts/` y `shm/`;
-  `set_console_io` conecta la consola y `FileSystem::mount` construye ese árbol.
+- `devfs`: `DevFs`, contenedor neutral dividido en `devfs/{mod,nodes,block,links}.rs`;
+  el catálogo fijo lo aporta un proveedor vía `DevCatalog` y el fallback de
+  `devfs/catalog.rs` es vacío (sin nodos, directorios ni números). La vista
+  Linux (`repos/abi-linux/src/linux_views/devfs/`) instala el catálogo de once
+  nodos de carácter (`null`, `zero`, `full`, `random`, `urandom`, `console`,
+  `tty`, `tty0`, `ttyS0`, `tty1`, `ptmx`; `tty0` es alias de consola 4:0) y los
+  directorios `pts/` y `shm/`; el catálogo de test vive en
+  `repos/services/src/vfs/state/test_support.rs`. `set_console_io` conecta la
+  consola y `FileSystem::mount` construye el árbol del catálogo activo.
   Los dispositivos de bloque viven en un registro global independiente del
   montaje: `register_block_device`, `unregister_block_device`, `block_device`,
   `block_device_names` y `reset_block_devices` publican nodos `S_IFBLK | 0o660`
@@ -207,7 +225,7 @@ subpáginas por driver).
   La implementación se divide en `overlay.rs`, `overlay/copy.rs`,
   `overlay/links.rs` y `overlay/xattr.rs`. `OverlayConfig` conserva el triple
   textual lower/upper/work para el futuro parser de datos de montaje.
-- `cgroup2`: `Cgroup2Fs` monta la jerarquía unificada en memoria y
+- `cgroup2` (vista Linux en `repos/abi-linux/src/linux_views/cgroup2/`; `kernel-fs` conserva el contenedor y hooks): `Cgroup2Fs` monta la jerarquía unificada en memoria y
   `Cgroup2Mount`/`CgroupHandle` permiten conservar el árbol y sumar CPU
   (`add_cpu_usage`/`add_cpu_time`). Guarda owner/modo por directorio y atributo
   (delegación de systemd), migra PIDs entre nodos, filtra muertos/zombis y
@@ -227,7 +245,9 @@ subpáginas por driver).
   del árbol; `set_cpu_stat_hook`/`clear_cpu_stat_hook` permiten un
   `CpuTimes` en vivo para `cpu.stat`; `CONTROLLERS` es la lista publicada por
   `cgroup.controllers`.
-- `sysfs`: `SysFs` monta un árbol sintético con
+- `sysfs` (vista Linux en `repos/abi-linux/src/linux_views/sysfs/`; en
+  `kernel-fs` `fallback.rs` es una raíz vacía y `uevent.rs` solo conserva
+  `Uevent`/`UeventAction`/hook): `SysFs` monta un árbol sintético con
   `/sys/class/{tty,block,net,input,tpm,drm}/<device>` como symlinks relativos
   a `/sys/devices/virtual/<class>/<device>`, `/sys/dev/{char,block}/MAJ:MIN`,
   `/sys/fs/cgroup`, `/sys/bus/virtio` y los atributos
@@ -258,4 +278,6 @@ subpáginas por driver).
   `set_input_devices_hook`, `clear_input_devices_hook`, `NetDeviceInfo`,
   `NetDevicesHook`, `set_net_devices_hook` y `clear_net_devices_hook` forman
   la API pública de hooks; los enlaces (`subsystem`, `/sys/dev/*`,
-  `/sys/class/*`) se sirven con `readlink`.
+  `/sys/class/*`) se sirven con `readlink`. El parser/validación de escrituras
+  `uevent` y la construcción del `Uevent` viven en
+  `repos/abi-linux/src/linux_views/sysfs/uevent.rs`.

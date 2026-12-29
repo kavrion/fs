@@ -63,8 +63,12 @@ adaptador tiene estas piezas:
   tabla de inodos (`ext4_fs/inode_cache.rs`), la caché de directorios
   (`dir_cache::DirCache::new`), `fs_id` y `writable`. `ext4_fs/meta.rs` contiene
   solo helpers puros para persistir metadatos (merge de modo conservando el
-  tipo, conversión de tiempos a segundos, mapeo `dev_t` <-> campo ext4 y
-  errores de xattr). La raíz recibe el `MountContext` y cada hijo lo clona en
+  tipo, conversión de tiempos a segundos, codificación neutral `(major, minor)`
+  al campo de dispositivo ext4 mediante `ext4_device_field` y errores de
+  xattr); la conversión a `st_dev`/`st_rdev` Linux (`encode_linux_dev`) y la
+  decodificación de `dev_t` en `mknod` viven en
+  `repos/abi-linux/src/dispatch/fs/meta.rs`, y `ext4_fs/inode_cache.rs`
+  convierte el campo ext4 a `vfs::device_number` neutral. La raíz recibe el `MountContext` y cada hijo lo clona en
   `Ext4Inode::from_inode`/`from_slot`; como las tablas están indexadas por `ino`,
   todos los `lookup`/`stat` del mismo inodo dentro del montaje ven el mismo
   `InodeSlot` y la misma caché de directorios.
@@ -122,7 +126,7 @@ persistente. Las operaciones son:
 | `set_times(atime, mtime)` | Exige `require_writable()`; persiste los `Some` con `set_inode_times`; `None` es `UTIME_OMIT`; `ctime` se actualiza con la hora actual. |
 | `cache_id`/`cache_sharable`/`shared_writable` | `(fs_id, ino)`; compartible solo en montajes de solo lectura; `MAP_SHARED` escribible habilitado en montajes RW con writeback por `Inode::write`. |
 | `sync`/`statfs` | `flush()` del dispositivo y contadores vivos del superbloque (bloques/inodos libres). |
-| `mknod`/`take_child`/`put_child` | `mknod` crea FIFO/char/block/socket/regular y persiste `dev_t` en `i_block[0]`; `take_child`/`put_child` siguen en `NotSupported`. |
+| `mknod`/`take_child`/`put_child` | `mknod` crea FIFO/char/block/socket/regular y persiste el campo de dispositivo ext4 (codificado desde `(major, minor)` neutrales) en `i_block[0]`; `take_child`/`put_child` siguen en `NotSupported`. |
 | `get_xattr`/`set_xattr`/`list_xattrs`/`remove_xattr` | xattrs persistentes en ibody o bloque externo, incluidos `trusted.*`, `security.capability` y ACLs `system.posix_acl_*`; errores xattr mapeados a `ENODATA`/`EOPNOTSUPP`/`ENOSPC`. |
 
 Los metadatos se persisten en disco mediante `ext4-ro::Ext4::set_inode_*` y
@@ -231,8 +235,9 @@ extiende via `truncate`).
 ## 6. btrfs
 
 Superbloque de 200 bytes (prefijo de los 4096 on-disk), magic `_BHRfS_M` en el
-offset 64. `probe(image)` lo lee en el offset `0x10000`. El btrfs real queda
-fuera del MVP (igual que LUKS): solo se valida el superbloque. `validate` exige
+offset 64. `probe(image)` lo lee en el offset `0x10000`. Auditoría: este
+módulo implementa solo el formato on-disk de btrfs, sin ABI de userspace. El
+btrfs real queda fuera del MVP (igual que LUKS): solo se valida el superbloque. `validate` exige
 magic válido, `total_bytes > 0`, `num_devices > 0`, `sectorsize` potencia de
 dos y al menos 4096, y `nodesize` potencia de dos, `>= sectorsize` y
 `<= 65536`. Un superbloque válido termina en `NotSupported`; nunca se escribe.

@@ -1,7 +1,7 @@
 //! Neutral callback contract for synthetic cgroup hierarchies.
 //!
-//! The Linux cgroup v2 controller attributes, tree and attribute files live in
-//! `abi-linux/src/linux_views/cgroup2`. Services and drivers retain ownership
+//! Compatibility cgroup v2 controller attributes, trees and attribute files
+//! are provided by the ABI view layer. Services and drivers retain ownership
 //! of process/CPU/event callbacks through the function-pointer hooks below.
 
 use alloc::string::String;

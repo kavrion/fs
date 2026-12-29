@@ -1,8 +1,8 @@
 //! Neutral synthetic proc mount container.
 //!
-//! The Linux proc tree, `/proc/sys` table and process/file formatters live in
-//! `abi-linux/src/linux_views/proc` and are installed through the root hook
-//! below. Without a provider the shell exposes an empty synthetic directory.
+//! The compatibility proc tree, `/proc/sys` table and process/file formatters
+//! live in the ABI view layer and are installed through the root hook below.
+//! Without a provider the shell exposes an empty synthetic directory.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -33,7 +33,7 @@ pub fn clear_root_hook() {
     *ROOT_HOOK.lock() = None;
 }
 
-/// Neutral proc container; the Linux profile installs the full tree.
+/// Neutral proc container; a compatibility profile installs its full tree.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProcFs;
 

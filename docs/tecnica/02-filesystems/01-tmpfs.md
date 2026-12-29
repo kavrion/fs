@@ -39,12 +39,16 @@ separada por comas (tokens vacíos ignorados):
 - `mode=` acepta octal estricto (`0`–`7`, hasta `0o7777`; `0755`, `1777`);
   vacío, `mode` sin `=`, dígitos no octales, `0x…`, negativos o > `0o7777`
   devuelven `EINVAL`. Sin `mode=` la raíz usa `TMPFS_DEFAULT_ROOT_MODE =
-  0o1777` (como Linux: `0777 | S_ISVTX`, necesario para `/dev/shm`); `root_permissions()` aplica el recorte `& 0o7777`.
+  0o755` (default neutral); el perfil Linux inyecta `mode=1777` en `sys_mount`
+  (`repos/abi-linux/src/dispatch/fs/mount.rs`) cuando el usuario no pasa
+  `mode=`, y `root_permissions()` aplica el recorte `& 0o7777`.
 - `size=` acepta dígitos decimales con sufijo binario opcional `K`/`M`/`G`
   (mayúscula o minúscula; `K=1024`, `M=1024²`, `G=1024³`) y sin sufijo bytes;
   vacío, negativos, sufijos desconocidos (`T`, `KB`), no dígitos o overflow
   devuelven `EINVAL`.
-- Opciones desconocidas o flags sueltos (`nr_inodes=`, `ro`, ...) se ignoran;
+- También se reconocen `uid=`/`gid=` decimales (32 bits), `nr_inodes=` positivo
+  con sufijos opcionales y `size=NN%` respecto a la memoria total publicada;
+  las opciones desconocidas o flags sueltos (`ro`, ...) se ignoran;
   valores duplicados: gana el último. `TMPFS_UNLIMITED` (`u64::MAX`) representa
   sin límite.
 - `Tmpfs::with_options`/`with_mount_data` construyen la instancia con opciones
@@ -117,7 +121,8 @@ directorio bajo el mismo lock que `create`/`mkdir`:
 | otro (0, directorio, symlink) | `EINVAL`; no se crean nodos a medias |
 
 Los permisos de `mode` se conservan (incluidos los bits de tipo); `dev` se
-guarda como `dev_t` para char/block y `rdev()` lo expone. Un nombre existente
+guarda como `device_number` neutral para char/block y `rdev()` lo expone; la
+conversión Linux `st_rdev`/`dev_t` vive en `repos/abi-linux/src/dispatch/fs/meta.rs`. Un nombre existente
 devuelve `EEXIST`, un nodo no directorio `ENOTDIR` y un nombre inválido el error
 de `path::validate_name`. La FIFO aparece en `readdir` como `FileType::Fifo`;
 `stat`/`statx` reportan `S_IFIFO` y su modo real. La E/S directa sobre el inodo
@@ -125,7 +130,7 @@ FIFO devuelve `ENXIO` (lectura/escritura) o `EINVAL` (truncado): el kernel
 intercepta la apertura en `fd/fifo.rs` y comparte un `Pipe` por inodo, como se
 describe en la documentación de `kernel`. Overlay hereda `NotSupported` para
 `mknod`; ext4 implementa `mknod` en montajes RW para REG/FIFO/char/block/socket
-y persiste `dev_t` en `i_block[0]` (`EROFS` en RO); tmpfs implementa todos esos
+y persiste el campo de dispositivo ext4 en `i_block[0]` (`EROFS` en RO); tmpfs implementa todos esos
 tipos en memoria.
 
 ### Xattrs

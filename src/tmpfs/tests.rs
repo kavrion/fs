@@ -118,32 +118,46 @@ fn mknod_rejects_duplicates_unsupported_and_invalid_types() {
         KernelError::AlreadyExists
     );
 
+    let null_dev = crate::vfs::device_number(1, 3);
     let null = root
-        .mknod("null", Mode::new(S_IFCHR | 0o666), 0x103)
+        .mknod("null", Mode::new(S_IFCHR | 0o666), null_dev)
         .unwrap();
     assert_eq!(null.file_type(), FileType::CharDevice);
-    assert_eq!(null.rdev(), 0x103);
+    assert_eq!(null.rdev(), null_dev);
     let mut sink = [1u8; 4];
     assert_eq!(null.read(0, &mut sink).unwrap(), 0);
     assert_eq!(null.write(0, b"discard").unwrap(), 7);
     let zero = root
-        .mknod("zero", Mode::new(S_IFCHR | 0o666), 0x105)
+        .mknod(
+            "zero",
+            Mode::new(S_IFCHR | 0o666),
+            crate::vfs::device_number(1, 5),
+        )
         .unwrap();
     assert_eq!(zero.read(0, &mut sink).unwrap(), 4);
     assert_eq!(sink, [0u8; 4]);
     let full = root
-        .mknod("full", Mode::new(S_IFCHR | 0o666), 0x107)
+        .mknod(
+            "full",
+            Mode::new(S_IFCHR | 0o666),
+            crate::vfs::device_number(1, 7),
+        )
         .unwrap();
     assert_eq!(full.write(0, b"x").err(), Some(KernelError::NoSpaceLeft));
     let random = root
-        .mknod("urandom", Mode::new(S_IFCHR | 0o666), 0x109)
+        .mknod(
+            "urandom",
+            Mode::new(S_IFCHR | 0o666),
+            crate::vfs::device_number(1, 9),
+        )
         .unwrap();
     assert_eq!(random.read(0, &mut sink).unwrap(), 4);
+    let block_dev = crate::vfs::device_number(8, 1);
     let block = root
-        .mknod("blk", Mode::new(S_IFBLK | 0o660), 0x801)
+        .mknod("blk", Mode::new(S_IFBLK | 0o660), block_dev)
         .unwrap();
     assert_eq!(block.file_type(), FileType::BlockDevice);
-    assert_eq!(block.rdev(), 0x801);
+    assert_eq!(block.rdev(), block_dev);
     assert_eq!(
         block.read(0, &mut sink).err(),
         Some(KernelError::NoSuchDeviceOrAddress)

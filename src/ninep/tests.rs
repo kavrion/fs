@@ -169,7 +169,7 @@ impl MockState {
             last_walk: 0,
             attach_tag: None,
             server_msize: MAX_MSIZE,
-            version: String::from(VERSION),
+            version: String::from(PROTOCOL_VERSION),
             fault: None,
             next_node: FIRST_NEW,
             last_rename: None,
@@ -351,7 +351,7 @@ impl NinePChannel for MockChannel {
                 let client_msize = r.u32()?;
                 let version = r.string()?;
                 r.done()?;
-                if client_msize == 0 || client_msize > MAX_MSIZE || version != VERSION {
+                if client_msize == 0 || client_msize > MAX_MSIZE || version != PROTOCOL_VERSION {
                     return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 if state.fault == Some(Fault::OversizedVersion) {
@@ -579,7 +579,7 @@ impl NinePChannel for MockChannel {
                 if state.child(dir, &name).is_some() {
                     return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
-                if flags & O_CREAT == 0 {
+                if flags & OPEN_FLAG_CREAT == 0 {
                     return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 let mut node = MockNode::file(FileType::File.to_mode() | (mode & 0o7777), b"");
@@ -841,7 +841,7 @@ impl NinePChannel for MockChannel {
                     return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 };
                 let is_dir = state.is_dir(child);
-                if flags & AT_REMOVEDIR != 0 {
+                if flags & UNLINK_AT_REMOVEDIR != 0 {
                     if !is_dir {
                         return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                     }
@@ -1207,7 +1207,7 @@ fn hard_link_rename_and_stale_wrapper() {
 }
 
 #[test]
-fn unlink_rmdir_and_errno_mapping() {
+fn unlink_rmdir_and_wire_error_mapping() {
     let (mock, fs) = mount();
     let root = fs.root();
     let dir = root.mkdir("d", Mode::new(0o755)).unwrap();
@@ -1376,7 +1376,7 @@ fn getattr_error_releases_walk_fid() {
 }
 
 #[test]
-fn open_error_releases_fid_and_maps_errno() {
+fn open_error_releases_fid_and_maps_wire_error() {
     let (mock, fs) = mount();
     let denied = fs.root().lookup("denied").unwrap();
     let mut buf = [0u8; 1];
@@ -1388,7 +1388,7 @@ fn open_error_releases_fid_and_maps_errno() {
 }
 
 #[test]
-fn read_error_releases_fid_and_maps_errno() {
+fn read_error_releases_fid_and_maps_wire_error() {
     let (mock, fs) = mount();
     let hello = fs.root().lookup("hello.txt").unwrap();
     mock.set_fault(Some(Fault::ReadError));

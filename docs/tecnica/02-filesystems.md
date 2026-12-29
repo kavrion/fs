@@ -6,12 +6,14 @@
 > `repos/abi-linux/src/linux_views/` (junto con sus tests): en `kernel-fs`
 > quedan contenedores neutrales con hooks (`set_root_hook`, hooks de
 > raíz/reset de devpts, `StaticLink`, `DevCatalog`, snapshots y hooks cgroup2) y
-> fallbacks mínimos (`sysfs/fallback.rs`, `devfs/catalog.rs`);
-> `ProcIdentity`/`set_proc_identity`, `DevPtsConventions` y el resto de
-> contratos Linux viven en `abi-linux`. Las secciones de procfs, devtmpfs, devpts, cgroup2 y
+> fallbacks neutrales vacíos (`sysfs/fallback.rs`, `devfs/catalog.rs`; el
+> catálogo de test vive en `repos/services/src/vfs/state/test_support.rs`);
+> `ProcIdentity`/`set_proc_identity`, `DevPtsConventions`, el catálogo Linux de
+> devtmpfs y el parser/validación de `uevent`
+> (`abi-linux/src/linux_views/sysfs/uevent.rs`) viven en `abi-linux`. Las secciones de procfs, devtmpfs, devpts, cgroup2 y
 > sysfs de las subpáginas describen el detalle técnico de esos drivers y, cuando
 > corresponde, el comportamiento que ahora implementa `abi-linux`.
-> `kernel-fs` (paquete `kernel-fs`, repositorio `repos/fs`) suma 280 tests de
+> `kernel-fs` (paquete `kernel-fs`, repositorio `repos/fs`) suma 285 tests de
 > host. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo
 > tmpfs/DevFs neutral).
 

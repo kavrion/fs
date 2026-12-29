@@ -1,10 +1,9 @@
 //! Neutral synthetic cgroup mount container.
 //!
-//! The Linux unified cgroup v2 attribute catalog, controllers, limits and
-//! in-memory hierarchy live in `abi-linux/src/linux_views/cgroup2` and are
-//! installed through the root hook below. Without a provider the mount
-//! exposes a generic in-memory directory; callback contracts stay neutral in
-//! [`hooks`].
+//! A unified cgroup v2 attribute catalog, controllers, limits and in-memory
+//! hierarchy are installed by the compatibility view through the root hook
+//! below. Without a provider the mount exposes a generic in-memory directory;
+//! callback contracts stay neutral in [`hooks`].
 
 use kernel_core::KernelResult;
 use kernel_core::sync::SpinLock;
@@ -37,7 +36,7 @@ pub fn clear_root_hook() {
     *ROOT_HOOK.lock() = None;
 }
 
-/// Neutral cgroup container; the Linux profile installs the full hierarchy.
+/// Neutral cgroup container; a compatibility profile installs its hierarchy.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Cgroup2Fs;
 

@@ -16,10 +16,10 @@ fn tmpfs_with_mount_data_applies_mode_and_size() {
 }
 
 #[test]
-fn tmpfs_mount_data_defaults_stay_unchanged() {
+fn tmpfs_mount_data_defaults_use_neutral_root_mode() {
     let fs = Tmpfs::new();
     let root = fs.root();
-    assert_eq!(root.mode().get(), S_IFDIR | 0o1777);
+    assert_eq!(root.mode().get(), S_IFDIR | 0o755);
     assert_eq!(fs.size_limit(), None);
     assert_eq!(fs.used_bytes(), 0);
 
@@ -29,7 +29,7 @@ fn tmpfs_mount_data_defaults_stay_unchanged() {
     assert_eq!(fs.size_limit(), None);
 
     let with_empty = Tmpfs::with_mount_data("").unwrap();
-    assert_eq!(with_empty.root().mode().get(), S_IFDIR | 0o1777);
+    assert_eq!(with_empty.root().mode().get(), S_IFDIR | 0o755);
     assert_eq!(with_empty.size_limit(), None);
 }
 
@@ -44,7 +44,7 @@ fn mount_with_data_rejects_invalid_options_without_mutating_root() {
             "{data}"
         );
     }
-    assert_eq!(root.mode().get(), S_IFDIR | 0o1777);
+    assert_eq!(root.mode().get(), S_IFDIR | 0o755);
     assert_eq!(fs.size_limit(), None);
     assert_eq!(fs.used_bytes(), 0);
 }
@@ -123,11 +123,13 @@ fn tmpfs_nr_inodes_caps_create_mkdir_mknod_and_symlink() {
 }
 
 #[test]
-fn tmpfs_default_root_mode_is_sticky_world_writable() {
-    // Linux uses 0777 | S_ISVTX when mode= is omitted; /dev/shm relies on it.
+fn tmpfs_default_root_mode_is_neutral_and_mode_option_is_explicit() {
     let fs = Tmpfs::new();
     let root = fs.root();
-    assert_eq!(root.mode().get(), S_IFDIR | 0o1777);
-    let file = root.create("shm", Mode::new(0o600)).unwrap();
+    assert_eq!(root.mode().get(), S_IFDIR | 0o755);
+    let file = root.create("file", Mode::new(0o600)).unwrap();
     assert!(file.shared_writable());
+
+    let sticky = Tmpfs::with_mount_data("mode=1777").unwrap();
+    assert_eq!(sticky.root().mode().get(), S_IFDIR | 0o1777);
 }

@@ -1,12 +1,14 @@
 # kernel-fs — errores, tests y límites
 
-> **Actualización 2026-12-29:** la suite de host de `kernel-fs` suma **280
+> **Actualización 2026-12-29:** la suite de host de `kernel-fs` suma **285
 > tests**; los tests de las vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/
 > `/dev/kmsg`, 130+) y su implementación se movieron a
 > `repos/abi-linux/src/linux_views/`. Las referencias a esas vistas en este
 > documento describen el comportamiento trasladado a `abi-linux`; en
-> `kernel-fs` quedan los contenedores/hooks neutrales y los fallbacks mínimos
-> (`sysfs/fallback.rs`, `devfs/catalog.rs`).
+> `kernel-fs` quedan los contenedores/hooks neutrales y los fallbacks neutrales
+> vacíos (`sysfs/fallback.rs`, `devfs/catalog.rs`; el catálogo de test está en
+> `repos/services/src/vfs/state/test_support.rs` y el parser Linux de `uevent`
+> en `repos/abi-linux/src/linux_views/sysfs/uevent.rs`).
 
 Volver al [índice](../tecnica.md).
 
@@ -25,7 +27,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 | `path::tests::*` | 6 | normalización, join, límites, split |
 | `vfs::tests::*` + `vfs/tests/{walk,permissions,mount_api}.rs` + `vfs/permissions.rs` | 47 | resolución, symlinks y chroot, montajes anidados, `ro`, sobremontaje, bind de directorio/fichero y recursivo, `MS_REMOUNT`/`MS_MOVE`, umount normal y detach, identidad de caché y snapshots; walk con permisos (search), DAC owner/group/other, grupos suplementarios, root/capabilities, execute bits, open/create/write/truncate, sticky/rename, `open_as`/`resolve_as`; namespaces clonados aislados, atributos recursivos, árboles detached y `mount_fs_with_data` con opciones tmpfs |
 | `mount::tests::*` + `mount/attrs.rs` | 20 | flags y máscara mutable, cobertura de prefijos y de componentes, IDs únicos, bind/move sobre `MountPoint` y montajes anidados; atributos neutrales de montaje, `MountAttrUpdate`, atime, máscaras disjuntas y rechazos (`IDMAP`/bits desconocidos) |
-| `tmpfs::tests::*` + `tmpfs/tests/{options,size}.rs` + `tmpfs/options.rs` | 38 | crear/leer/escribir, sparse, truncate, readdir, errores, identidad de caché, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs (`user.*`, flags, límites, hard links y `ENODATA`); parseo `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj (`wall_clock_timespec`, create/write/truncate/set_times y mutaciones de directorio) |
+| `tmpfs::tests::*` + `tmpfs/tests/{options,size}.rs` + `tmpfs/options.rs` | 38 | crear/leer/escribir, sparse, truncate, readdir, errores, identidad de caché, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs (`user.*`, flags, límites, hard links y `ENODATA`); parseo `mode=`/`size=` (`uid`/`gid`/`nr_inodes` y porcentaje incluidos; octal, K/M/G binario, duplicados, inválidos), default raíz neutral `0o755`, aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj (`wall_clock_timespec`, create/write/truncate/set_times y mutaciones de directorio) |
 | `cpio_fs::tests::*` | 8 | índice por prefijo, inos deterministas, `cache_id`, symlinks, `EROFS` |
 | `procfs` (movido) | en `abi-linux` | Los tests de la vista `/proc` (backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `proc_sys`, `fdinfo`, nodos de login y `/proc/self/exe`) están en `repos/abi-linux/src/linux_views/proc/`. |
 | `devfs` (movido) | en `abi-linux` | Los tests de la vista devtmpfs (nodos, bloque, caracteres, metadata mutable y symlinks, 27 en total) están en `repos/abi-linux/src/linux_views/devfs/` (`tests.rs` y `tests/symlink.rs`); cubren árbol y modos de nodos (once nodos, con `tty0` de consola `4:0`), null/zero/full, random, callbacks de consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, `readdir` dinámico, validación de nombres y metadata mutable (`set_mode`/`set_owner`), 7 tests de symlinks (creación, payload, metadatos, follow/nofollow y cadenas en VFS, duplicados y colisiones en ambos sentidos, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0` (`10:224`). |
@@ -36,15 +38,15 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 | `ext4_fs::block_cache::tests::*` | 7 | aciertos y read-ahead de bloques contiguos, lecturas sub-bloque, fallback al final del dispositivo, invalidación exacta por rangos, troceo de rangos mayores, escritura diferida con `flush_dirty` y volcado de entradas sucias al expulsar |
 | `ext4_fs::inode_cache::tests::*` | 3 | slots compartidos/refrescados por inodo, visibilidad de actualizaciones con tamaño atómico y retirada de la entrada `Weak` al soltar el último handle |
 | `ext4_fs::dir_cache::tests::*` | 5 | `DirLookup::Hit`/`Pending`/`Absent`/no cacheado, invalidación de directorio con devolución del presupuesto, expulsión LRU al superar el presupuesto, rechazo de directorios mayores que el presupuesto y resolución perezosa/parcial sin ausencias falsas |
-| `ext4_fs::meta::tests::*` | 3 | merge de modo conservando `S_IFMT`, conversión de tiempos/`dev_t` y mapeo de errores xattr |
+| `ext4_fs::meta::tests::*` | 3 | merge de modo conservando `S_IFMT`, conversión de tiempos y `(major, minor)` al campo de dispositivo ext4 (neutral) y mapeo de errores xattr |
 | `btrfs::tests::*` | 7 | magic, geometría, offsets, `mount_ro` |
 | `ninep::tests::*` | 22 | handshake, `msize` acotado, attach, walk anidado, read/readdir, create/write/truncate, mkdir/mknod/symlink/readlink, hard link/rename, setattr, fsync, `Tclunk` en error, `Rlerror`, respuestas malformadas y versión no soportada |
 | `overlay::tests::*` | 39 | lower RO, upper RW, whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links, rename de ficheros, rollback, merge, directorios, errores y `RDONLY` |
-| `sysfs` (movido) | en `abi-linux` | Los tests de la vista `/sys` (clases, symlinks, input/net, replay, `tpm0`, DRM, `uevent`) están en `repos/abi-linux/src/linux_views/sysfs/`; `kernel-fs` conserva el contenedor/hooks y el fallback mínimo. |
+| `sysfs` (movido) | en `abi-linux` | Los tests de la vista `/sys` (clases, symlinks, input/net, replay, `tpm0`, DRM, `uevent`) están en `repos/abi-linux/src/linux_views/sysfs/`; `kernel-fs` conserva el contenedor/hooks, el fallback neutral vacío y el hook neutral `uevent` (parser Linux en `linux_views/sysfs/uevent.rs`). |
 | `cgroup2` (movido) | en `abi-linux` | Los tests de la vista cgroup2 (atributos, `memory.*`/`pids.*`/`cpu.*`, eventos, handles y hooks) están en `repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el contenedor y `hooks.rs`. |
 | `block::tests::*` | 8 | CRC32, lectura por sectores/bloques, `PartitionDevice`, escritura reenviada y límites |
 | `partition::tests::*` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores |
-| **Total** | **280** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `repos/abi-linux/src/linux_views/`) |
+| **Total** | **285** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `repos/abi-linux/src/linux_views/`) |
 
 ## 3. Limitaciones y próximos pasos
 
@@ -71,7 +73,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   del kernel (solo mismo filesystem) y hard links con `nlink`; no hay
   validación completa de ciclos/tipos POSIX ni rename entre montajes.
 - tmpfs crea con `mknod` ficheros regulares, FIFOs, sockets y nodos char/block
-  con `dev_t` (emulando `null`/`zero`/`full`/`random`/`urandom`); overlay hereda
+  con `device_number` neutral (emulando `null`/`zero`/`full`/`random`/`urandom`); overlay hereda
   `NotSupported` y 9p crea REG/FIFO. El `O_RDWR` de FIFO se sirve en `kernel`
   con `PipeDual`; los nodos de bloque también existen por el registro de devfs.
   La apertura y el `Pipe` compartido por inodo los implementa `kernel`
@@ -100,7 +102,9 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 - ext4 escribe datos y namespace sobre dispositivos escribibles y persiste en
   disco metadatos (`set_mode`/`set_owner`/`set_times`), xattrs (incluidos
   `trusted.*`, `security.capability` y ACLs `system.posix_acl_*`) y `mknod`
-  (REG/FIFO/char/block/socket con `dev_t` en `i_block[0]`) mediante
+  (REG/FIFO/char/block/socket con el campo de dispositivo ext4 en `i_block[0]`;
+  la conversión `st_dev`/`st_rdev` Linux y la decodificación de `dev_t` en
+  `mknod` están en `repos/abi-linux/src/dispatch/fs/meta.rs`) mediante
   `ext4-ro::Ext4::set_inode_*`/`set_xattr`; el `InodeSlot` se actualiza con el
   inodo devuelto. `set_mode` conserva `S_IFMT`, `set_times` trata `None` como
   `UTIME_OMIT` y los setters devuelven `EROFS` si el dispositivo es de solo
@@ -140,7 +144,9 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   los enlaces mágicos `mnt:[id]`/`uts:[id]` se resuelven en `kernel` (resolución
   de paths y `access`), no en este crate. No hay `siginfo`, RSS exacto ni
   contadores completos.
-- devtmpfs publica once nodos fijos de carácter (incluido `tty0` como alias de
+- La vista Linux de devtmpfs (`repos/abi-linux/src/linux_views/devfs/`; el
+  contenedor neutral usa el catálogo vacío de `devfs/catalog.rs`) publica once
+  nodos fijos de carácter (incluido `tty0` como alias de
   consola `4:0`) pero no tiene hotplug/`uevent` ni modelo de dispositivos: los nodos de
   bloque del registro global se publican y retiran de inmediato, pero sin
   major/minor reales y siempre de solo lectura. `random`/`urandom` no son
@@ -170,7 +176,10 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   0 ya están implementadas; la caché de directorios (`dir_cache.rs`) también, y
   el VFS sigue sin dentry cache global. F3.3-a/b/c ya cerraron los nodos de
   bloque, el 9p RO y el 9p RW; `xpm`/`xpm-aur` están integrados.
-- `sysfs` publica un inventario sintético con `/sys/class/<class>/<device>` y
+- La vista Linux de `sysfs` (`repos/abi-linux/src/linux_views/sysfs/`; en
+  `kernel-fs` el fallback es una raíz vacía y `uevent.rs` solo conserva el
+  modelo y el hook) publica un inventario sintético con
+  `/sys/class/<class>/<device>` y
   `/sys/dev/{char,block}/MAJ:MIN` como symlinks relativos, incluidos los cinco
   tty del replay y `lo`/`eth0` en `net` (`ifindex`/`type`/`address` y `uevent`
   `INTERFACE`/`IFINDEX`); `tty0` no se publica aquí, solo en devtmpfs. Solo

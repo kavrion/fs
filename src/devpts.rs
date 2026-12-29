@@ -1,10 +1,9 @@
 //! Neutral `devpts` mount container.
 //!
-//! The Linux `/dev/pts` view (names, modes, Unix98 majors and `dev_t`
-//! encoding) lives in `abi-linux/src/linux_views/devpts` and is installed
-//! through the hooks below. Without a provider the driver exposes an empty
-//! read-only directory so native-only profiles never carry Linux naming or
-//! numbering conventions.
+//! A compatibility `/dev/pts` view (names, modes, majors and device-number
+//! encoding) is installed through the hooks below. Without a provider the
+//! driver exposes an empty read-only directory so native-only profiles never
+//! carry compatibility naming or numbering conventions.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -59,7 +58,7 @@ pub fn reset_slave_metadata(number: u32) {
     }
 }
 
-/// Neutral devpts container; the Linux profile installs the real view.
+/// Neutral devpts container; a compatibility profile installs its real view.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DevPtsFs;
 

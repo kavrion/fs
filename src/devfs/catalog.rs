@@ -1,9 +1,10 @@
 //! Neutral fixed-device catalog hook for the devtmpfs container.
 //!
-//! The Linux device catalog (names, modes, major/minor numbers, static
-//! directories and the TPM node descriptor) is installed by
-//! `abi-linux/src/linux_views/devfs`. The fallback catalog keeps only the
-//! minimal console/null surface needed by early boot and neutral tests.
+//! A compatibility provider installs its device catalog (names, modes,
+//! major/minor numbers, static directories and optional descriptors) through
+//! this hook. Without a provider the fallback catalog is empty and uses zero
+//! block numbering; no device names or numbers are synthesized by the neutral
+//! filesystem.
 
 use kernel_core::sync::SpinLock;
 
@@ -55,44 +56,15 @@ pub struct DevCatalog {
     pub root_permissions: u32,
 }
 
-const FALLBACK_NODES: [FixedNode; 3] = [
-    FixedNode {
-        name: "console",
-        kind: FixedKind::Console,
-        permissions: 0o600,
-        major: 5,
-        minor: 1,
-    },
-    FixedNode {
-        name: "null",
-        kind: FixedKind::Null,
-        permissions: 0o666,
-        major: 1,
-        minor: 3,
-    },
-    FixedNode {
-        name: "tty",
-        kind: FixedKind::Console,
-        permissions: 0o600,
-        major: 5,
-        minor: 0,
-    },
-];
-
-const FALLBACK_NUMBERS: [(&str, u32, u32); 5] = [
-    ("ptmx", 5, 2),
-    ("tty0", 4, 0),
-    ("tty1", 4, 1),
-    ("ttyS0", 4, 64),
-    ("tty", 5, 0),
-];
+const FALLBACK_NODES: [FixedNode; 0] = [];
+const FALLBACK_NUMBERS: [(&str, u32, u32); 0] = [];
 
 static FALLBACK_CATALOG: DevCatalog = DevCatalog {
     nodes: &FALLBACK_NODES,
     dirs: &[],
     extra_numbers: &FALLBACK_NUMBERS,
     tpm: None,
-    block_major: 253,
+    block_major: 0,
     block_permissions: 0o660,
     char_permissions: 0o600,
     root_permissions: 0o755,
@@ -113,4 +85,20 @@ pub fn clear_catalog() {
 /// Active fixed-device catalog.
 pub fn catalog() -> &'static DevCatalog {
     (*CATALOG_HOOK.lock()).unwrap_or(&FALLBACK_CATALOG)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutral_fallback_catalog_is_empty_and_unnumbered() {
+        clear_catalog();
+        let catalog = catalog();
+        assert!(catalog.nodes.is_empty());
+        assert!(catalog.dirs.is_empty());
+        assert!(catalog.extra_numbers.is_empty());
+        assert!(catalog.tpm.is_none());
+        assert_eq!(catalog.block_major, 0);
+    }
 }

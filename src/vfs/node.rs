@@ -200,6 +200,11 @@ pub trait Inode: Send + Sync {
         None
     }
 
+    /// Whether this inode represents a terminal/console character node.
+    fn is_terminal(&self) -> bool {
+        false
+    }
+
     /// Stable filesystem instance identifier, independent of [`Self::cache_id`].
     ///
     /// Used to reject hard links and renames across mounts. Drivers that do

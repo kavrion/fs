@@ -26,19 +26,13 @@ pub(crate) fn timespec_seconds(time: Timespec) -> u32 {
     }
 }
 
-/// Convert a Linux `dev_t` value into the encoded ext4 device field.
-pub(crate) fn ext4_device_field(dev: u64) -> u32 {
-    let raw = (dev & 0xffff_ffff) as u32;
-    let major = (raw >> 8) & 0xfff;
-    let minor = (raw & 0xff) | ((raw >> 12) & 0xfff00);
+/// Encode neutral `(major, minor)` parts into the ext4 on-disk device field.
+///
+/// The packed `i_block`/`rdev` device representation is defined by the ext4
+/// filesystem format; the VFS supplies neutral device parts rather than a
+/// userspace ABI device number.
+pub(crate) fn ext4_device_field(major: u32, minor: u32) -> u32 {
     Ext4Inode::encode_device(major, minor)
-}
-
-/// Decode the ext4 device field into a Linux `dev_t` value.
-#[cfg(test)]
-pub(crate) fn linux_device_number(field: u32) -> u64 {
-    let (major, minor) = Ext4Inode::decode_device(field);
-    u64::from(Ext4Inode::encode_device(major, minor))
 }
 
 /// Map an ext4 xattr error to the neutral kernel error reported by the VFS.
@@ -77,11 +71,11 @@ mod tests {
     }
 
     #[test]
-    fn device_fields_round_trip_common_numbers() {
-        let field = ext4_device_field((259 << 8) | 7);
-        assert_eq!(field, ext4_ro::Inode::encode_device(259, 7));
-        assert_eq!(linux_device_number(field), (259 << 8) | 7);
-        let field = ext4_device_field((13 << 8) | 1);
-        assert_eq!(linux_device_number(field), (13 << 8) | 1);
+    fn device_fields_round_trip_major_minor_parts() {
+        for (major, minor) in [(259, 7), (13, 1), (226, 128), (0, 0)] {
+            let field = ext4_device_field(major, minor);
+            assert_eq!(field, ext4_ro::Inode::encode_device(major, minor));
+            assert_eq!(ext4_ro::Inode::decode_device(field), (major, minor));
+        }
     }
 }

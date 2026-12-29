@@ -825,23 +825,20 @@ fn ext4_mknod_creates_device_nodes_with_rdev() {
     let (device, _) = writable_image();
     let fs = Ext4Fs::new(device).unwrap();
     let root = fs.root();
-    let device_t = (259u32 << 8) | 7;
-    let block = root
-        .mknod("blk", Mode::new(0o060660), u64::from(device_t))
-        .unwrap();
+    let device_t = crate::vfs::device_number(259, 7);
+    let block = root.mknod("blk", Mode::new(0o060660), device_t).unwrap();
     assert_eq!(block.file_type(), FileType::BlockDevice);
-    assert_eq!(block.rdev(), u64::from(device_t));
+    assert_eq!(block.rdev(), device_t);
     assert_eq!(block.mode(), Mode::new(0o060660));
-    let ch = root
-        .mknod("chr", Mode::new(0o020640), u64::from((13u32 << 8) | 1))
-        .unwrap();
+    let char_t = crate::vfs::device_number(13, 1);
+    let ch = root.mknod("chr", Mode::new(0o020640), char_t).unwrap();
     assert_eq!(ch.file_type(), FileType::CharDevice);
-    assert_eq!(ch.rdev(), u64::from((13u32 << 8) | 1));
+    assert_eq!(ch.rdev(), char_t);
     let fifo = root.mknod("fifo", Mode::new(0o010644), 0).unwrap();
     assert_eq!(fifo.file_type(), FileType::Fifo);
     // Device nodes are reachable through fresh lookups and removable.
     let looked = root.lookup("blk").unwrap();
-    assert_eq!(looked.rdev(), u64::from(device_t));
+    assert_eq!(looked.rdev(), device_t);
     root.unlink("blk").unwrap();
     assert!(matches!(root.lookup("blk"), Err(KernelError::NotFound)));
 }
@@ -925,14 +922,11 @@ fn adapter_persists_metadata_xattrs_and_device_nodes_on_a_real_image() {
         0,
     )
     .unwrap();
+    let block_node = crate::vfs::device_number(259, 7);
     let block = root
-        .mknod(
-            "blocknode",
-            Mode::new(0o060660),
-            u64::from((259u32 << 8) | 7),
-        )
+        .mknod("blocknode", Mode::new(0o060660), block_node)
         .unwrap();
-    assert_eq!(block.rdev(), u64::from((259u32 << 8) | 7));
+    assert_eq!(block.rdev(), block_node);
     drop(file);
     drop(block);
     drop(root);
@@ -953,7 +947,7 @@ fn adapter_persists_metadata_xattrs_and_device_nodes_on_a_real_image() {
     assert_eq!(file.get_xattr("security.capability").unwrap().len(), 20);
     let block = root.lookup("blocknode").unwrap();
     assert_eq!(block.file_type(), FileType::BlockDevice);
-    assert_eq!(block.rdev(), u64::from((259u32 << 8) | 7));
+    assert_eq!(block.rdev(), block_node);
     root.unlink("hard").unwrap();
     assert_eq!(file.nlink(), 1);
     drop(file);

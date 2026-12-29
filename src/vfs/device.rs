@@ -1,23 +1,18 @@
 //! Device identifier helpers shared by the neutral VFS.
 //!
 //! Device nodes expose a packed `u64` identifier through [`super::Inode::rdev`]
-//! and service metadata. These helpers pack and split a `(major, minor)` pair
-//! so filesystems and services share one representation while ABI layers own
-//! the conversion to their userspace `st_rdev`/major/minor layouts.
+//! and service metadata. The neutral representation keeps the major in the
+//! upper 32 bits and the minor in the lower 32 bits; ABI layers translate it
+//! to their userspace `st_rdev`/major/minor layouts.
 
-/// Pack a device `(major, minor)` pair into the VFS device identifier.
+/// Pack a device `(major, minor)` pair into the neutral VFS identifier.
 pub const fn device_number(major: u32, minor: u32) -> u64 {
-    let low_minor = (minor & 0xff) as u64;
-    let major_bits = ((major & 0xfff) as u64) << 8;
-    let high_minor = ((minor & !0xff) as u64) << 12;
-    major_bits | low_minor | high_minor
+    ((major as u64) << 32) | (minor as u64)
 }
 
-/// Split a packed VFS device identifier into `(major, minor)`.
+/// Split a neutral VFS device identifier into `(major, minor)`.
 pub const fn device_parts(device: u64) -> (u32, u32) {
-    let major = ((device >> 8) & 0xfff) as u32;
-    let minor = ((device & 0xff) | ((device >> 12) & !0xffu64)) as u32;
-    (major, minor)
+    ((device >> 32) as u32, device as u32)
 }
 
 #[cfg(test)]
@@ -44,11 +39,10 @@ mod tests {
     }
 
     #[test]
-    fn device_parts_extracts_high_minor_and_major_fields() {
+    fn device_parts_extracts_neutral_major_and_minor_fields() {
         let device = device_number(0xabc, 0x12345);
-        assert_eq!(device & 0xff, 0x45);
-        assert_eq!((device >> 8) & 0xfff, 0xabc);
-        assert_eq!((device >> 12) & !0xffu64, 0x12300);
+        assert_eq!(device >> 32, 0xabc);
+        assert_eq!(device & 0xffff_ffff, 0x12345);
         assert_eq!(device_parts(device), (0xabc, 0x12345));
     }
 }
