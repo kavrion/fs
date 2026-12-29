@@ -13,7 +13,6 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -917,7 +916,7 @@ impl FileSystem for SquashFs {
 
     fn mount(&self, _source: &str, flags: crate::mount::MountFlags) -> KernelResult<InodeRef> {
         if !flags.contains(crate::mount::MountFlags::RDONLY) {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         Ok(Arc::clone(&self.root))
     }

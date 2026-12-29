@@ -16,8 +16,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::MountFlags;
@@ -196,7 +195,7 @@ impl Inode for CpioInode {
     fn lookup(&self, name: &str) -> KernelResult<InodeRef> {
         path::validate_name(name)?;
         if !self.file_type.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let child = join_name(&self.path, name);
         let inode = CpioInode::from_path(&self.index, &child).ok_or(KernelError::NotFound)?;
@@ -205,7 +204,7 @@ impl Inode for CpioInode {
 
     fn readdir(&self) -> KernelResult<Vec<DirEntry>> {
         if !self.file_type.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let node = self
             .index
@@ -248,7 +247,7 @@ impl Inode for CpioInode {
 
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
         if self.file_type.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         let start = usize::try_from(offset).map_err(|_| KernelError::InvalidArgument)?;
         if start >= self.data.len() {
@@ -421,15 +420,12 @@ mod tests {
         );
         assert_eq!(
             etc.read(0, &mut head).err().unwrap(),
-            KernelError::Abi(Errno::EISDIR)
+            KernelError::IsADirectory
         );
-        assert_eq!(
-            motd.readdir().err().unwrap(),
-            KernelError::Abi(Errno::ENOTDIR)
-        );
+        assert_eq!(motd.readdir().err().unwrap(), KernelError::NotADirectory);
         assert_eq!(
             motd.lookup("child").err().unwrap(),
-            KernelError::Abi(Errno::ENOTDIR)
+            KernelError::NotADirectory
         );
     }
 

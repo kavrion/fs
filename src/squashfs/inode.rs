@@ -4,9 +4,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::vfs::{CacheId, DirEntry, FileType, Inode, InodeRef};
@@ -27,7 +26,7 @@ impl SquashFsInode {
     fn dir(&self) -> KernelResult<&DirData> {
         match &self.meta.kind {
             InodeKind::Dir(dir) => Ok(dir),
-            _ => Err(KernelError::Abi(Errno::ENOTDIR)),
+            _ => Err(KernelError::NotADirectory),
         }
     }
 
@@ -153,7 +152,7 @@ impl Inode for SquashFsInode {
 
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
         match &self.meta.kind {
-            InodeKind::Dir(_) => Err(KernelError::Abi(Errno::EISDIR)),
+            InodeKind::Dir(_) => Err(KernelError::IsADirectory),
             InodeKind::Symlink(target) => {
                 let bytes = target.as_bytes();
                 if buf.is_empty() || offset >= bytes.len() as u64 {

@@ -15,14 +15,15 @@ escribible); btrfs solo se sondea.
 
 ## Capa
 
-Segunda capa de servicios. Depende de `kernel-abi` (tipos y errno),
-`kernel-core` (`KernelError`/`KernelResult`, `SpinLock`) y de la librería local
-`libs/ext4-ro` por path. No contiene `unsafe`.
+Segunda capa de servicios. Depende de `kavrion-abi` (crate neutral
+`kavrion_abi`: tipos, flags y errores semánticos sin ABI Linux), `kernel-core`
+(`KernelError`/`KernelResult`, alias de `KvError`/`KvResult`, `SpinLock`) y de
+la librería local `libs/ext4-ro` por path. No contiene `unsafe`.
 
 ## Dependencias
 
 ```text
-kernel-fs -> kernel-abi, kernel-core, ext4-ro (path ../../libs/ext4-ro)
+kernel-fs -> kavrion-abi, kernel-core, ext4-ro (path ../../libs/ext4-ro)
 ```
 
 Sin crates externos. `no_std` + `alloc` cuando no se compila en tests.

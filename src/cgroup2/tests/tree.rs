@@ -2,8 +2,7 @@
 
 use alloc::string::String;
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::KernelError;
 
 use crate::vfs::{FileType, Vfs};
@@ -148,19 +147,16 @@ fn attribute_writes_and_unsupported_mutations_fail_with_erofs() {
     let root = mounted();
     assert_eq!(
         root.lookup("cgroup.events").unwrap().write(0, b"1").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.lookup("cgroup.pressure").unwrap().write(0, b"1").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
-    assert_eq!(
-        root.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EISDIR))
-    );
+    assert_eq!(root.write(0, b"x").err(), Some(KernelError::IsADirectory));
     assert_eq!(
         root.create("file", Mode::new(0o644)).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     // Control files accept the truncate that fopen("we") performs.
     assert!(root.lookup("cgroup.procs").unwrap().truncate(0).is_ok());
@@ -213,7 +209,7 @@ fn mkdir_rmdir_build_the_slice_tree() {
 
     assert_eq!(
         root.rmdir("system.slice").err(),
-        Some(KernelError::Abi(Errno::ENOTEMPTY))
+        Some(KernelError::DirectoryNotEmpty)
     );
     system.rmdir("app.slice").unwrap();
     assert_eq!(
@@ -231,7 +227,7 @@ fn mkdir_rmdir_build_the_slice_tree() {
     );
     assert_eq!(
         root.rmdir("cgroup.procs").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
+        Some(KernelError::NotADirectory)
     );
 }
 

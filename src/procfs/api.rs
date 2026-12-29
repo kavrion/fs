@@ -248,7 +248,7 @@ pub trait ProcBackend: Send + Sync {
     /// Authorize access to `/proc/<pid>/*` for the calling process.
     ///
     /// Backends with credential access implement the ptrace-style policy
-    /// (same uid or `CAP_SYS_PTRACE`); the default allows access for early
+    /// (same uid or `SYS_PTRACE`); the default allows access for early
     /// boot fixtures and host tests.
     fn check_process_access(&self, _pid: u64, _writable: bool) -> KernelResult<()> {
         Ok(())
@@ -321,7 +321,7 @@ pub trait ProcBackend: Send + Sync {
 
     /// Read target process memory for `/proc/<pid>/mem`.
     ///
-    /// Returning `None` reports `EIO`; backends that can address the target
+    /// Returning `None` reports `Io`; backends that can address the target
     /// address space return the number of bytes copied.
     fn read_memory(&self, _pid: u64, _offset: u64, _buf: &mut [u8]) -> Option<KernelResult<usize>> {
         None

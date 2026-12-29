@@ -10,8 +10,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -98,11 +97,11 @@ impl Inode for SymlinkInode {
     }
 
     fn write(&self, _offset: u64, _data: &[u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::EINVAL))
+        Err(KernelError::InvalidArgument)
     }
 
     fn truncate(&self, _size: u64) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EINVAL))
+        Err(KernelError::InvalidArgument)
     }
 }
 

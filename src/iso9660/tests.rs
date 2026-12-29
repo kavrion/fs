@@ -5,7 +5,7 @@ use crate::block::test_support::VecBlockDevice;
 use crate::mount::MountFlags;
 use alloc::string::String;
 use alloc::sync::Arc;
-use kernel_abi::flags::OpenFlags;
+use kavrion_abi::flags::OpenFlags;
 use kernel_core::KernelError;
 use std::fs;
 use std::os::unix::fs::symlink;

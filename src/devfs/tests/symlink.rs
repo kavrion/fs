@@ -5,7 +5,7 @@ use super::*;
 use crate::path;
 use crate::tmpfs::Tmpfs;
 use crate::vfs::{S_IFLNK, Vfs};
-use kernel_abi::flags::OpenFlags;
+use kavrion_abi::flags::OpenFlags;
 
 /// Read the payload of a symlink inode through the generic VFS contract.
 fn link_target(node: &InodeRef) -> String {
@@ -73,12 +73,9 @@ fn symlink_creates_link_inode_with_payload_and_metadata() {
     // A symlink payload is read-only.
     assert_eq!(
         link.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EINVAL))
+        Some(KernelError::InvalidArgument)
     );
-    assert_eq!(
-        link.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EINVAL))
-    );
+    assert_eq!(link.truncate(0).err(), Some(KernelError::InvalidArgument));
     reset_globals();
 }
 
@@ -262,7 +259,7 @@ fn symlink_validates_names_and_targets() {
     let long_name = "a".repeat(path::MAX_NAME_LEN + 1);
     assert_eq!(
         root.symlink(&long_name, "target").err(),
-        Some(KernelError::Abi(Errno::ENAMETOOLONG))
+        Some(KernelError::NameTooLong)
     );
 
     for target in ["", "a\0b"] {
@@ -330,19 +327,13 @@ fn unlink_and_rmdir_handle_symlinks_and_keep_devices() {
     assert_eq!(link_target(&root.lookup("log").unwrap()), "zero");
 
     // rmdir never accepts a symlink or a device; directories stay read-only.
-    assert_eq!(
-        root.rmdir("log").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
-    );
+    assert_eq!(root.rmdir("log").err(), Some(KernelError::NotADirectory));
     assert_eq!(root.unlink("log"), Ok(()));
     assert_eq!(root.unlink("null").err(), Some(KernelError::NotSupported));
     assert_eq!(root.unlink("pts").err(), Some(KernelError::NotSupported));
     assert_eq!(root.rmdir("pts").err(), Some(KernelError::NotSupported));
     assert_eq!(root.rmdir("missing").err(), Some(KernelError::NotFound));
-    assert_eq!(
-        root.rmdir("null").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
-    );
+    assert_eq!(root.rmdir("null").err(), Some(KernelError::NotADirectory));
     assert_eq!(root.unlink("").err(), Some(KernelError::InvalidArgument));
     assert_eq!(root.rmdir("..").err(), Some(KernelError::InvalidArgument));
 

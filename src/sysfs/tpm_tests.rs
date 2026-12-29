@@ -3,7 +3,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::KernelError;
 
 use super::attr::ATTR_MODE;
@@ -89,7 +88,7 @@ fn class_tpm_publishes_tpm0_with_linux_numbers_and_version() {
     assert_eq!(read_all(&version), b"2\n");
     assert_eq!(
         version.write(0, b"3").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }
 

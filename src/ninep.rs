@@ -18,14 +18,14 @@
 //! Extended attributes are not implemented and keep returning
 //! [`KernelError::NotSupported`](kernel_core::KernelError::NotSupported).
 //! Symbolic links are read through `Treadlink`; a write or truncate on a link
-//! fails with `EINVAL`.
+//! fails with `InvalidArgument`.
 //!
 //! # Rename and cached paths
 //!
 //! [`NinePInode`] stores the path below the mount root that was used to build
 //! it. Rename is executed on the parent with `Trenameat` and does not rewrite
 //! handles created before the call: such wrappers keep the old path and their
-//! next operation fails with `ENOENT` (or reaches a replacement). The VFS has
+//! next operation fails with `NotFound` (or reaches a replacement). The VFS has
 //! no dentry cache, so a fresh lookup always resolves the new name.
 
 mod inode;
@@ -40,7 +40,6 @@ pub use self::proto::{MAX_MSIZE, Qid};
 use alloc::string::String;
 use alloc::sync::Arc;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::MountFlags;
@@ -114,7 +113,7 @@ impl FileSystem for NinePFs {
     fn statfs(&self) -> KernelResult<StatFs> {
         match self.state.statfs() {
             Ok(statfs) => Ok(statfs),
-            Err(KernelError::NotSupported) | Err(KernelError::Abi(Errno::ENOSYS)) => Ok(StatFs {
+            Err(KernelError::NotSupported) => Ok(StatFs {
                 block_size: 4096,
                 name_len: path::MAX_NAME_LEN as u32,
                 ..StatFs::default()

@@ -11,9 +11,9 @@
 //! | `ptmx` | character device `5:2`, mode `0o666` |
 //! | `<N>` | character device `136:N`, mode `0o620` (allocated by the PTY layer) |
 //!
-//! Reads and writes on the synthetic nodes answer `ENXIO` because the real
+//! Reads and writes on the synthetic nodes answer `NoSuchDeviceOrAddress` because the real
 //! I/O is served by the opened PTY pair. The root and `ptmx` stay read-only
-//! (`EROFS` on mutations), while slave nodes accept `chown`/`chmod` so
+//! (`ReadOnlyFilesystem` on mutations), while slave nodes accept `chown`/`chmod` so
 //! `grantpt()`/`openpty()` callers such as sudo can hand a newly allocated
 //! `/dev/pts/N` to the invoking user and tty group.
 
@@ -23,8 +23,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -174,14 +173,14 @@ impl Node {
                 let number = name.parse::<u32>().map_err(|_| KernelError::NotFound)?;
                 Self::Slave(number)
             }
-            Self::Ptmx | Self::Slave(_) => return Err(KernelError::Abi(Errno::ENOTDIR)),
+            Self::Ptmx | Self::Slave(_) => return Err(KernelError::NotADirectory),
         };
         Ok(Arc::new(DevPtsNode { node }))
     }
 
     fn readdir(self) -> KernelResult<Vec<DirEntry>> {
         if self != Self::Root {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         Ok(alloc::vec![
             DirEntry::new(String::from("."), Ino::new(ROOT_INO), FileType::Dir),
@@ -196,8 +195,8 @@ impl Node {
 
     fn read(self) -> KernelResult<usize> {
         match self {
-            Self::Root => Err(KernelError::Abi(Errno::EISDIR)),
-            Self::Ptmx | Self::Slave(_) => Err(KernelError::Abi(Errno::ENXIO)),
+            Self::Root => Err(KernelError::IsADirectory),
+            Self::Ptmx | Self::Slave(_) => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 }
@@ -278,19 +277,19 @@ impl Inode for DevPtsNode {
     }
 
     fn create(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn mkdir(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn unlink(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn rmdir(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn read(&self, _offset: u64, _buf: &mut [u8]) -> KernelResult<usize> {
@@ -299,8 +298,8 @@ impl Inode for DevPtsNode {
 
     fn write(&self, _offset: u64, _data: &[u8]) -> KernelResult<usize> {
         match self.node {
-            Node::Root => Err(KernelError::Abi(Errno::EISDIR)),
-            Node::Ptmx | Node::Slave(_) => Err(KernelError::Abi(Errno::ENXIO)),
+            Node::Root => Err(KernelError::IsADirectory),
+            Node::Ptmx | Node::Slave(_) => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 
@@ -310,7 +309,7 @@ impl Inode for DevPtsNode {
                 slave_meta(number).set_mode(mode);
                 Ok(())
             }
-            Node::Root | Node::Ptmx => Err(KernelError::Abi(Errno::EROFS)),
+            Node::Root | Node::Ptmx => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 
@@ -320,12 +319,12 @@ impl Inode for DevPtsNode {
                 slave_meta(number).set_owner(uid, gid);
                 Ok(())
             }
-            Node::Root | Node::Ptmx => Err(KernelError::Abi(Errno::EROFS)),
+            Node::Root | Node::Ptmx => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 
     fn truncate(&self, _size: u64) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 }
 

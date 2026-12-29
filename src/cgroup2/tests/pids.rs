@@ -1,7 +1,6 @@
 //! Host tests for `pids.*` and the recorded-PID model.
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::KernelError;
 
 use super::*;
@@ -80,7 +79,7 @@ fn written_pids_are_deduplicated_per_node_without_hooks() {
     for name in ["pids.current", "pids.events", "pids.peak"] {
         assert_eq!(
             write_text(&attr(&scope, name), "1").err(),
-            Some(KernelError::Abi(Errno::EROFS)),
+            Some(KernelError::ReadOnlyFilesystem),
             "{name}"
         );
     }
@@ -221,7 +220,7 @@ fn pids_events_stays_coherent_and_threads_populate_without_counting_as_processes
     assert_eq!(read_text(&pids_events), "max 0\n");
     assert_eq!(
         write_text(&pids_events, "1").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     clear_process_hooks();
 }

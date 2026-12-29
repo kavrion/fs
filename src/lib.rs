@@ -1,7 +1,7 @@
 //! kernel-fs: virtual filesystem, mount registry and filesystem drivers.
 //!
-//! Layering: `kernel` composes this crate; `kernel-fs` depends on
-//! `kernel-abi`, `kernel-core` and the local `ext4-ro` reader. No `unsafe` is
+//! Layering: `kernel` composes this crate; `kernel-fs` depends on the neutral
+//! `kavrion-abi`, `kernel-core` and the local `ext4-ro` reader. No `unsafe` is
 //! allowed here.
 //!
 //! Implemented today:

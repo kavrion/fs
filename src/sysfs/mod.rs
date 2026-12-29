@@ -53,7 +53,7 @@
 //! synthetic actions (`add`, `remove`, `change`, ...); valid writes are passed
 //! to the hook installed with [`set_uevent_hook`] so the kernel can re-emit
 //! them through `NETLINK_KOBJECT_UEVENT`. Every other mutation fails with
-//! `EROFS`, `size` is reported in 512-byte sectors and nothing is cached
+//! `ReadOnlyFilesystem`, `size` is reported in 512-byte sectors and nothing is cached
 //! between operations.
 
 use alloc::sync::Arc;

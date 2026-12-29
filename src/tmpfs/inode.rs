@@ -5,10 +5,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
-use kernel_abi::Errno;
-use kernel_abi::flags::xattr;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::flags::xattr;
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::path;
@@ -24,18 +23,18 @@ use super::{TMPFS_MAX_FILE_SIZE, TMPFS_XATTR_BUDGET};
 ///
 /// Only the `user.*` namespace is stored. The reserved `trusted.*`,
 /// `security.*` and `system.*` namespaces (and unknown prefixes) are rejected
-/// with `EOPNOTSUPP`, as is a driver that does not implement xattrs at all.
+/// with `OperationNotSupported`, as is a driver that does not implement xattrs at all.
 fn validate_xattr_name(name: &str) -> KernelResult<()> {
     if name.is_empty() || name.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
     }
     if name.len() > xattr::NAME_MAX {
-        return Err(KernelError::Abi(Errno::ERANGE));
+        return Err(KernelError::RangeError);
     }
     match name.strip_prefix("user.") {
         Some(suffix) if !suffix.is_empty() => Ok(()),
         Some(_) => Err(KernelError::InvalidArgument),
-        None => Err(KernelError::Abi(Errno::EOPNOTSUPP)),
+        None => Err(KernelError::OperationNotSupported),
     }
 }
 
@@ -54,7 +53,7 @@ fn fill_pseudo_random(buf: &mut [u8]) {
 
 fn device_read(mode: u32, dev: u64, buf: &mut [u8]) -> KernelResult<usize> {
     if mode & S_IFMT != S_IFCHR {
-        return Err(KernelError::Abi(Errno::ENXIO));
+        return Err(KernelError::NoSuchDeviceOrAddress);
     }
     match decode_dev(dev) {
         (1, 3) => Ok(0),
@@ -66,18 +65,18 @@ fn device_read(mode: u32, dev: u64, buf: &mut [u8]) -> KernelResult<usize> {
             fill_pseudo_random(buf);
             Ok(buf.len())
         }
-        _ => Err(KernelError::Abi(Errno::ENXIO)),
+        _ => Err(KernelError::NoSuchDeviceOrAddress),
     }
 }
 
 fn device_write(mode: u32, dev: u64, data: &[u8]) -> KernelResult<usize> {
     if mode & S_IFMT != S_IFCHR {
-        return Err(KernelError::Abi(Errno::ENXIO));
+        return Err(KernelError::NoSuchDeviceOrAddress);
     }
     match decode_dev(dev) {
         (1, 3) | (1, 5) | (1, 8) | (1, 9) => Ok(data.len()),
-        (1, 7) => Err(KernelError::Abi(Errno::ENOSPC)),
-        _ => Err(KernelError::Abi(Errno::ENXIO)),
+        (1, 7) => Err(KernelError::NoSpaceLeft),
+        _ => Err(KernelError::NoSuchDeviceOrAddress),
     }
 }
 
@@ -143,7 +142,7 @@ impl Inode for TmpInode {
         }
         let data = self.data.lock();
         let NodeData::Dir(children) = &*data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         children.get(name).cloned().ok_or(KernelError::NotFound)
     }
@@ -161,7 +160,7 @@ impl Inode for TmpInode {
         path::validate_name(name)?;
         let mut data = self.data.lock();
         let NodeData::Dir(children) = &mut *data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         if children.contains_key(name) {
             return Err(KernelError::AlreadyExists);
@@ -178,7 +177,7 @@ impl Inode for TmpInode {
         path::validate_name(name)?;
         let mut data = self.data.lock();
         let NodeData::Dir(children) = &mut *data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         if children.contains_key(name) {
             return Err(KernelError::AlreadyExists);
@@ -206,7 +205,7 @@ impl Inode for TmpInode {
         };
         let mut data_lock = self.data.lock();
         let NodeData::Dir(children) = &mut *data_lock else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         if children.contains_key(name) {
             return Err(KernelError::AlreadyExists);
@@ -224,14 +223,14 @@ impl Inode for TmpInode {
         let node = {
             let mut data = self.data.lock();
             let NodeData::Dir(children) = &mut *data else {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             };
             let is_dir = match children.get(name) {
                 Some(node) => node.file_type().is_dir(),
                 None => return Err(KernelError::NotFound),
             };
             if is_dir {
-                return Err(KernelError::Abi(Errno::EISDIR));
+                return Err(KernelError::IsADirectory);
             }
             children.remove(name).ok_or(KernelError::NotFound)?
         };
@@ -247,14 +246,14 @@ impl Inode for TmpInode {
         let (child_id, removed) = {
             let mut data = self.data.lock();
             let NodeData::Dir(children) = &mut *data else {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             };
             let node = children.get(name).ok_or(KernelError::NotFound)?;
             if !node.file_type().is_dir() {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             if node.readdir()?.len() > 2 {
-                return Err(KernelError::Abi(Errno::ENOTEMPTY));
+                return Err(KernelError::DirectoryNotEmpty);
             }
             let id = node.cache_id().unwrap_or((0, 0));
             let removed = children.remove(name);
@@ -275,12 +274,12 @@ impl Inode for TmpInode {
         let (bytes, len) = match &*data {
             NodeData::File(file) => return Ok(file.read_at(offset, buf)),
             NodeData::Symlink(target) => (target.as_bytes(), target.len()),
-            NodeData::Dir(_) => return Err(KernelError::Abi(Errno::EISDIR)),
+            NodeData::Dir(_) => return Err(KernelError::IsADirectory),
             // A FIFO is only read through the descriptor layer, which keeps
             // the Pipe shared between opens of the same inode.
-            NodeData::Fifo => return Err(KernelError::Abi(Errno::ENXIO)),
-            NodeData::Socket => return Err(KernelError::Abi(Errno::ENXIO)),
-            NodeData::Device(_) => return Err(KernelError::Abi(Errno::ENXIO)),
+            NodeData::Fifo => return Err(KernelError::NoSuchDeviceOrAddress),
+            NodeData::Socket => return Err(KernelError::NoSuchDeviceOrAddress),
+            NodeData::Device(_) => return Err(KernelError::NoSuchDeviceOrAddress),
         };
         if offset >= len {
             return Ok(0);
@@ -312,12 +311,10 @@ impl Inode for TmpInode {
                         .checked_add(data.len() as u64)
                         .ok_or(KernelError::InvalidArgument)?;
                     if end > TMPFS_MAX_FILE_SIZE {
-                        return Err(KernelError::Abi(Errno::EFBIG));
+                        return Err(KernelError::FileTooLarge);
                     }
-                    let end_len =
-                        usize::try_from(end).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
-                    let start =
-                        usize::try_from(offset).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+                    let end_len = usize::try_from(end).map_err(|_| KernelError::FileTooLarge)?;
+                    let start = usize::try_from(offset).map_err(|_| KernelError::FileTooLarge)?;
                     let old_len = file.len();
                     let growth = end_len.saturating_sub(old_len) as u64;
                     if growth > 0 {
@@ -334,12 +331,12 @@ impl Inode for TmpInode {
                 // FIFO I/O is resolved in the descriptor Pipe; a direct write
                 // to the inode has no endpoint to write to.
                 NodeData::Fifo | NodeData::Socket => {
-                    return Err(KernelError::Abi(Errno::ENXIO));
+                    return Err(KernelError::NoSuchDeviceOrAddress);
                 }
                 NodeData::Dir(_) | NodeData::Symlink(_) => {
-                    return Err(KernelError::Abi(Errno::EINVAL));
+                    return Err(KernelError::InvalidArgument);
                 }
-                NodeData::Device(_) => return Err(KernelError::Abi(Errno::ENXIO)),
+                NodeData::Device(_) => return Err(KernelError::NoSuchDeviceOrAddress),
             }
         }
         self.touch_modified();
@@ -349,13 +346,13 @@ impl Inode for TmpInode {
 
     fn truncate(&self, size: u64) -> KernelResult<()> {
         if size > TMPFS_MAX_FILE_SIZE {
-            return Err(KernelError::Abi(Errno::EFBIG));
+            return Err(KernelError::FileTooLarge);
         }
-        let new_len = usize::try_from(size).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+        let new_len = usize::try_from(size).map_err(|_| KernelError::FileTooLarge)?;
         {
             let mut node = self.data.lock();
             let NodeData::File(file) = &mut *node else {
-                return Err(KernelError::Abi(Errno::EINVAL));
+                return Err(KernelError::InvalidArgument);
             };
             let old_len = file.len();
             if new_len > old_len {
@@ -376,13 +373,11 @@ impl Inode for TmpInode {
 
     fn fallocate(&self, offset: u64, len: u64) -> KernelResult<()> {
         if self.mode().get() & S_IFMT != S_IFREG {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
-        let end = offset
-            .checked_add(len)
-            .ok_or(KernelError::Abi(Errno::EFBIG))?;
+        let end = offset.checked_add(len).ok_or(KernelError::FileTooLarge)?;
         if end > i64::MAX as u64 || end > TMPFS_MAX_FILE_SIZE {
-            return Err(KernelError::Abi(Errno::EFBIG));
+            return Err(KernelError::FileTooLarge);
         }
         if end > self.size() {
             self.truncate(end)?;
@@ -398,7 +393,7 @@ impl Inode for TmpInode {
         }
         let mut data = self.data.lock();
         let NodeData::Dir(children) = &mut *data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         if children.contains_key(name) {
             return Err(KernelError::AlreadyExists);
@@ -418,12 +413,12 @@ impl Inode for TmpInode {
     fn hard_link(&self, name: &str, target: &InodeRef) -> KernelResult<()> {
         path::validate_name(name)?;
         if target.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::EPERM));
+            return Err(KernelError::NotPermitted);
         }
         {
             let mut data = self.data.lock();
             let NodeData::Dir(children) = &mut *data else {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             };
             if children.contains_key(name) {
                 return Err(KernelError::AlreadyExists);
@@ -445,7 +440,7 @@ impl Inode for TmpInode {
         path::validate_name(name)?;
         let mut data = self.data.lock();
         let NodeData::Dir(children) = &mut *data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         let child = children.remove(name).ok_or(KernelError::NotFound)?;
         drop(data);
@@ -457,7 +452,7 @@ impl Inode for TmpInode {
         path::validate_name(name)?;
         let mut data = self.data.lock();
         let NodeData::Dir(children) = &mut *data else {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         };
         if children.contains_key(name) {
             return Err(KernelError::AlreadyExists);
@@ -521,10 +516,7 @@ impl Inode for TmpInode {
     fn get_xattr(&self, name: &str) -> KernelResult<Arc<[u8]>> {
         validate_xattr_name(name)?;
         let xattrs = self.xattrs.lock();
-        xattrs
-            .get(name)
-            .cloned()
-            .ok_or(KernelError::Abi(Errno::ENODATA))
+        xattrs.get(name).cloned().ok_or(KernelError::NoData)
     }
 
     fn set_xattr(&self, name: &str, value: &[u8], flags: u32) -> KernelResult<()> {
@@ -534,7 +526,7 @@ impl Inode for TmpInode {
             return Err(KernelError::InvalidArgument);
         }
         if value.len() > xattr::SIZE_MAX {
-            return Err(KernelError::Abi(Errno::E2BIG));
+            return Err(KernelError::ArgumentListTooLong);
         }
 
         let mut xattrs = self.xattrs.lock();
@@ -543,7 +535,7 @@ impl Inode for TmpInode {
             return Err(KernelError::AlreadyExists);
         }
         if !exists && flags & xattr::REPLACE != 0 {
-            return Err(KernelError::Abi(Errno::ENODATA));
+            return Err(KernelError::NoData);
         }
 
         // Keep one inode from pinning unbounded memory: the sum of all stored
@@ -553,11 +545,11 @@ impl Inode for TmpInode {
             if key.as_str() != name {
                 total = total
                     .checked_add(stored.len())
-                    .ok_or(KernelError::Abi(Errno::E2BIG))?;
+                    .ok_or(KernelError::ArgumentListTooLong)?;
             }
         }
         if total > TMPFS_XATTR_BUDGET {
-            return Err(KernelError::Abi(Errno::ENOSPC));
+            return Err(KernelError::NoSpaceLeft);
         }
 
         xattrs.insert(String::from(name), Arc::from(value));
@@ -576,9 +568,6 @@ impl Inode for TmpInode {
     fn remove_xattr(&self, name: &str) -> KernelResult<()> {
         validate_xattr_name(name)?;
         let mut xattrs = self.xattrs.lock();
-        xattrs
-            .remove(name)
-            .map(|_| ())
-            .ok_or(KernelError::Abi(Errno::ENODATA))
+        xattrs.remove(name).map(|_| ()).ok_or(KernelError::NoData)
     }
 }

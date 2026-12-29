@@ -4,7 +4,6 @@ use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 /// Directory entry attribute bits.
@@ -56,14 +55,14 @@ pub(crate) fn validate_name(name: &str) -> KernelResult<()> {
         return Err(KernelError::InvalidArgument);
     }
     if name.len() > 255 || name.as_bytes().contains(&0) || name.contains('/') {
-        return Err(KernelError::Abi(Errno::EINVAL));
+        return Err(KernelError::InvalidArgument);
     }
     if name.ends_with('.') || name.ends_with(' ') {
-        return Err(KernelError::Abi(Errno::EINVAL));
+        return Err(KernelError::InvalidArgument);
     }
     for ch in name.chars() {
         if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '\\' | '|' | '?' | '*') {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
     }
     Ok(())
@@ -202,7 +201,7 @@ pub(crate) fn make_short_name(name: &str, existing: &[[u8; 11]]) -> KernelResult
         }
         need_tail = true;
     }
-    Err(KernelError::Abi(Errno::ENOSPC))
+    Err(KernelError::NoSpaceLeft)
 }
 
 /// Standard FAT short-name checksum used by LFN entries.
@@ -253,11 +252,11 @@ pub(crate) fn encode_lfn(name: &str, short: &[u8; 11]) -> KernelResult<Vec<DirEn
         }
     }
     if units.is_empty() || units.len() > 255 {
-        return Err(KernelError::Abi(Errno::EINVAL));
+        return Err(KernelError::InvalidArgument);
     }
     let count = units.len().div_ceil(13);
     if count > 20 {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     let checksum = short_name_checksum(short);
     let mut slots = Vec::new();

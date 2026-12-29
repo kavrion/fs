@@ -41,7 +41,7 @@ kernel para `statx` y `/proc/<pid>/fdinfo`.
 |---|---|
 | `vfs` | `mod.rs` (re-exports), `node.rs` (traits `Inode`/tipos/caché), `file.rs` (`InodeFile`, `FileSystem`, `Mount`), `permissions.rs` (DAC POSIX, `Credentials`, `AccessMode`, `InodeMeta`), `walk.rs` (path walk con symlinks y `*_as`), `registry.rs` (`Vfs` sobre `MountNamespace`, variantes `*_as`) y `tests.rs` + `tests/{walk,permissions,mount_api}.rs` |
 | `path` | Normalización léxica, join contra `cwd`, split y validación |
-| `mount` | `mount.rs` (flags, `MountPoint`, id estable) + `attrs.rs` (`MOUNT_ATTR_*`, `MountAttrUpdate`), `namespace.rs` (`MountNamespace`, registro/initial/unshare, propagación no-op) y `tree.rs` (`DetachedMountTree`, `OpenTree`); `covering_mount`/`mount_id_for_path` |
+| `mount` | `mount.rs` (flags, `MountPoint`, id estable) + `attrs.rs` (atributos neutrales de montaje, `MountAttrUpdate`), `namespace.rs` (`MountNamespace`, registro/initial/unshare, propagación no-op) y `tree.rs` (`DetachedMountTree`, `OpenTree`); `covering_mount`/`mount_id_for_path` |
 | `block` | Trait `BlockDevice`, `BLOCK_SIZE` y `PartitionDevice` |
 | `partition` | Parser MBR/GPT, CRC32, protective MBR y `Partition` |
 | `tmpfs` | `mod.rs` (fachada y `FileSystem`), `node.rs` (almacén y contabilidad `TmpAccounting`), `inode.rs` (operaciones `Inode`), `options.rs` (`mode=`/`size=`) y tests |

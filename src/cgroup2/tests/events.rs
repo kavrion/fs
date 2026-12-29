@@ -4,8 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::cell::RefCell;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::KernelError;
 
 use super::*;
@@ -233,7 +232,7 @@ fn rmdir_reports_removed_before_dropping_state_then_parent_populated() {
     set_event_hook(capture);
     assert_eq!(
         system.rmdir("app.scope").err(),
-        Some(KernelError::Abi(Errno::ENOTEMPTY))
+        Some(KernelError::DirectoryNotEmpty)
     );
     assert!(take_events().is_empty());
     clear_event_hook();

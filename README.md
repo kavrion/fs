@@ -22,7 +22,7 @@ reconstruirlos en cada llamada. Lectores ISO9660 (Rock Ridge/Joliet) y
 SquashFS (gzip/LZ4) y dispositivos loop (`/dev/loop-control`, `LOOP_SET_FD`,
 etc.) permiten al live montar su propio medio con el kernel Kavrion; ext4
 soporta ACL POSIX en xattrs, escritura diferida con volcado al soltar el último
-inodo y rutas rápidas de creación en directorios grandes. 401 tests de host.
+inodo y rutas rápidas de creación en directorios grandes. 406 tests de host.
 La ISO live y el sistema instalado arrancan ambos con Kavrion.
 
 | Página | Contenido |

@@ -1,5 +1,5 @@
 use super::*;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 
 use crate::tmpfs::Tmpfs;
 use crate::vfs::FileType;

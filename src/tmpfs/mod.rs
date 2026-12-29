@@ -9,7 +9,7 @@
 //! (decimal root owner IDs), `size=` (total filesystem bytes with optional
 //! `K`/`M`/`G` suffix) and `nr_inodes=` (positive live-inode cap). Writes,
 //! truncates and fallocates that would exceed the configured size fail with
-//! `ENOSPC`; create/mkdir/mknod/symlink fail with `ENOSPC` at the inode cap.
+//! `NoSpaceLeft`; create/mkdir/mknod/symlink fail with `NoSpaceLeft` at the inode cap.
 //! The default mount has no total-size or inode cap; per-file length is
 //! bounded only by the signed 64-bit offset range and sparse writes allocate
 //! backing memory fallibly.
@@ -18,7 +18,7 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::KernelResult;
 
 use crate::mount::MountFlags;

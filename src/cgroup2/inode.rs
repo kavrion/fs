@@ -5,9 +5,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::MountFlags;
@@ -322,7 +321,7 @@ impl Inode for CgroupDir {
     }
 
     fn unlink(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn rmdir(&self, name: &str) -> KernelResult<()> {
@@ -330,7 +329,7 @@ impl Inode for CgroupDir {
             return Err(KernelError::InvalidArgument);
         }
         if Attr::from_name(name).is_some() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         // Phase 1: detach the directory from its parent and snapshot the
         // populated flags that the removal can change. The node slot itself
@@ -339,7 +338,7 @@ impl Inode for CgroupDir {
             let mut state = self.inner.state.lock();
             let child = state.child(self.index, name).ok_or(KernelError::NotFound)?;
             if !state.node(child)?.children.is_empty() {
-                return Err(KernelError::Abi(Errno::ENOTEMPTY));
+                return Err(KernelError::DirectoryNotEmpty);
             }
             let removed_path = state.path_of(child).ok_or(KernelError::NotFound)?;
             let removed_ino = dir_ino(child);
@@ -366,35 +365,35 @@ impl Inode for CgroupDir {
     }
 
     fn read(&self, _offset: u64, _buf: &mut [u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::EISDIR))
+        Err(KernelError::IsADirectory)
     }
 
     fn write(&self, _offset: u64, _data: &[u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::EISDIR))
+        Err(KernelError::IsADirectory)
     }
 
     fn create(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn mknod(&self, _name: &str, _mode: Mode, _dev: u64) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn symlink(&self, _name: &str, _target: &str) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn hard_link(&self, _name: &str, _target: &InodeRef) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn take_child(&self, _name: &str) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn put_child(&self, _name: &str, _inode: InodeRef) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn set_mode(&self, mode: Mode) -> KernelResult<()> {
@@ -408,11 +407,11 @@ impl Inode for CgroupDir {
     }
 
     fn set_times(&self, _atime: Option<Timespec>, _mtime: Option<Timespec>) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn truncate(&self, _size: u64) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 }
 
@@ -499,11 +498,11 @@ impl Inode for CgroupAttr {
     }
 
     fn lookup(&self, _name: &str) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::ENOTDIR))
+        Err(KernelError::NotADirectory)
     }
 
     fn readdir(&self) -> KernelResult<Vec<DirEntry>> {
-        Err(KernelError::Abi(Errno::ENOTDIR))
+        Err(KernelError::NotADirectory)
     }
 
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
@@ -523,19 +522,19 @@ impl Inode for CgroupAttr {
     }
 
     fn create(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn mkdir(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::ENOTDIR))
+        Err(KernelError::NotADirectory)
     }
 
     fn unlink(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn rmdir(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::ENOTDIR))
+        Err(KernelError::NotADirectory)
     }
 
     fn set_mode(&self, mode: Mode) -> KernelResult<()> {

@@ -28,8 +28,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::types::Ino;
+use kavrion_abi::types::Ino;
 use kernel_core::mem::PAGE_SIZE;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
@@ -58,12 +57,12 @@ const FIRST_CHAR_INO: u64 = 512;
 pub trait CharDevice: Send + Sync {
     /// Read at `offset` into `buffer`. Streams may ignore `offset`.
     fn read(&self, _offset: u64, _buffer: &mut [u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
     /// Write `data` at `offset`. Streams may ignore `offset`.
     fn write(&self, _offset: u64, _data: &[u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
     /// Perform an ioctl with the raw third syscall argument.
@@ -72,7 +71,7 @@ pub trait CharDevice: Send + Sync {
     /// dereferencing it; this trait never receives a kernel reference to user
     /// memory.
     fn ioctl(&self, _request: u32, _arg: u64) -> KernelResult<i64> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
     /// Readiness bits for `poll`/`epoll`.

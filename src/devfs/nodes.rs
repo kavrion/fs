@@ -4,8 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -237,7 +236,7 @@ impl DevInode {
         let io = *CONSOLE_IO.lock();
         match io {
             Some(io) => Ok((io.read)(buffer)),
-            None => Err(KernelError::Abi(Errno::ENXIO)),
+            None => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 
@@ -248,7 +247,7 @@ impl DevInode {
                 (io.write)(data);
                 Ok(data.len())
             }
-            None => Err(KernelError::Abi(Errno::ENXIO)),
+            None => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 }
@@ -300,16 +299,16 @@ impl Inode for DevInode {
                 Ok(buffer.len())
             }
             DevKind::Console => Self::read_console(buffer),
-            DevKind::Ptmx => Err(KernelError::Abi(Errno::ENXIO)),
+            DevKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 
     fn write(&self, _offset: u64, data: &[u8]) -> KernelResult<usize> {
         match self.kind {
-            DevKind::Full => Err(KernelError::Abi(Errno::ENOSPC)),
+            DevKind::Full => Err(KernelError::NoSpaceLeft),
             DevKind::Console => Self::write_console(data),
             DevKind::Null | DevKind::Zero | DevKind::Random => Ok(data.len()),
-            DevKind::Ptmx => Err(KernelError::Abi(Errno::ENXIO)),
+            DevKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
         }
     }
 }
@@ -532,20 +531,20 @@ impl Inode for DevDirectory {
         path::validate_name(name)?;
         let full = self.char_name(name);
         if links::exists(&full) {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         if let Some(node) = self.children.get(name) {
             return if node.file_type().is_dir() {
                 Err(KernelError::NotSupported)
             } else {
-                Err(KernelError::Abi(Errno::ENOTDIR))
+                Err(KernelError::NotADirectory)
             };
         }
         if char::directory(&full).is_some() {
             return Err(KernelError::NotSupported);
         }
         if char::entry(&full).is_some() || (self.prefix.is_empty() && block::exists(name)) {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         Err(KernelError::NotFound)
     }

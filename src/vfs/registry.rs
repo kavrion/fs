@@ -2,9 +2,8 @@
 
 use alloc::string::String;
 
-use kernel_abi::Errno;
-use kernel_abi::flags::{AccessMode, OpenFlags};
-use kernel_abi::types::Mode;
+use kavrion_abi::flags::{AccessMode, OpenFlags};
+use kavrion_abi::types::Mode;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::{
@@ -275,7 +274,7 @@ impl Vfs {
         let root = self.absolute(root)?;
         let (root_inode, canonical_root) = self.walk_global(&root, true)?;
         if !root_inode.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let logical = chroot_path(cwd, path)?;
         walk_under_root(
@@ -300,7 +299,7 @@ impl Vfs {
         let root = self.absolute(root)?;
         let (root_inode, canonical_root) = self.walk_global_as(&root, true, Some(creds))?;
         if !root_inode.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let logical = chroot_path(cwd, path)?;
         walk_under_root(
@@ -363,7 +362,7 @@ impl Vfs {
             .covering_mount(&canonical)
             .ok_or(KernelError::NotFound)?;
         if mount.flags().contains(MountFlags::RDONLY) && access != 0 {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         InodeMeta::new(inode.mode(), inode.uid(), inode.gid()).check_open(creds, flags)?;
         InodeFile::open(inode, flags)

@@ -1,7 +1,6 @@
 //! Helpers shared by the ext4 adapter metadata and device-node paths.
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
+use kavrion_abi::types::Timespec;
 use kernel_core::KernelError;
 
 use ext4_ro::{Error as Ext4Error, Inode as Ext4Inode, WriteError};
@@ -42,16 +41,16 @@ pub(crate) fn linux_device_number(field: u32) -> u64 {
     u64::from(Ext4Inode::encode_device(major, minor))
 }
 
-/// Map an ext4 xattr error to the errno Linux reports for `*xattr(2)`.
+/// Map an ext4 xattr error to the neutral kernel error reported by the VFS.
 pub(crate) fn map_xattr_error(error: Ext4Error) -> KernelError {
     match error {
-        Ext4Error::NotFound => KernelError::Abi(Errno::ENODATA),
-        Ext4Error::UnsupportedFeature => KernelError::Abi(Errno::EOPNOTSUPP),
+        Ext4Error::NotFound => KernelError::NoData,
+        Ext4Error::UnsupportedFeature => KernelError::OperationNotSupported,
         other => super::map_error(other),
     }
 }
 
-/// Map a mutating ext4 xattr error to the closest errno.
+/// Map a mutating ext4 xattr error to the closest neutral kernel error.
 pub(crate) fn map_xattr_write_error(error: WriteError) -> KernelError {
     match error {
         WriteError::Filesystem(inner) => map_xattr_error(inner),

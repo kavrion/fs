@@ -1,6 +1,5 @@
 //! Error conversion from `ext4-ro` into `KernelError`.
 
-use kernel_abi::Errno;
 use kernel_core::KernelError;
 
 use ext4_ro::{Error as Ext4Error, WriteError};
@@ -30,27 +29,27 @@ pub(crate) fn map_error(error: Ext4Error) -> KernelError {
             KernelError::NotSupported
         }
         Ext4Error::NotFound => KernelError::NotFound,
-        Ext4Error::NotADirectory => KernelError::Abi(Errno::ENOTDIR),
-        Ext4Error::NotAFile => KernelError::Abi(Errno::EISDIR),
+        Ext4Error::NotADirectory => KernelError::NotADirectory,
+        Ext4Error::NotAFile => KernelError::IsADirectory,
         Ext4Error::NotASymlink | Ext4Error::InvalidPath | Ext4Error::InvalidName => {
             KernelError::InvalidArgument
         }
-        Ext4Error::NameTooLong => KernelError::Abi(Errno::ENAMETOOLONG),
-        Ext4Error::TooManySymlinks => KernelError::Abi(Errno::ELOOP),
+        Ext4Error::NameTooLong => KernelError::NameTooLong,
+        Ext4Error::TooManySymlinks => KernelError::SymlinkLoop,
         Ext4Error::NoMemory => KernelError::NoMemory,
     }
 }
 
-/// Map a mutating-operation error to the closest `errno`.
+/// Map a mutating-operation error to the closest neutral kernel error.
 pub(crate) fn map_write_error(error: WriteError) -> KernelError {
     match error {
         WriteError::Filesystem(inner) => map_error(inner),
-        WriteError::NoSpace => KernelError::Abi(Errno::ENOSPC),
+        WriteError::NoSpace => KernelError::NoSpaceLeft,
         WriteError::AlreadyExists => KernelError::AlreadyExists,
-        WriteError::FileTooLarge => KernelError::Abi(Errno::EFBIG),
-        WriteError::NotEmpty => KernelError::Abi(Errno::ENOTEMPTY),
-        WriteError::IsADirectory => KernelError::Abi(Errno::EISDIR),
-        WriteError::TooManyLinks => KernelError::Abi(Errno::EMLINK),
-        WriteError::InvalidRename => KernelError::Abi(Errno::EINVAL),
+        WriteError::FileTooLarge => KernelError::FileTooLarge,
+        WriteError::NotEmpty => KernelError::DirectoryNotEmpty,
+        WriteError::IsADirectory => KernelError::IsADirectory,
+        WriteError::TooManyLinks => KernelError::TooManyLinks,
+        WriteError::InvalidRename => KernelError::InvalidArgument,
     }
 }

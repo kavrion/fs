@@ -5,7 +5,6 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use std::sync::Mutex;
 
-use kernel_abi::Errno;
 use kernel_core::KernelError;
 
 use super::uevent::{TEST_LOCK, Uevent, UeventAction};
@@ -163,13 +162,13 @@ fn tty_s0_class_uevent_write_emits_canonical_replay_event() {
     assert!(
         vfs.open(
             "/sys/class/tty/ttyS0/uevent",
-            kernel_abi::flags::OpenFlags::WRONLY
+            kavrion_abi::flags::OpenFlags::WRONLY
         )
         .is_ok()
     );
     let dev = vfs.resolve("/sys/class/tty/ttyS0/dev").expect("dev");
     assert_eq!(
         dev.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }

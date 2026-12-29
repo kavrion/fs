@@ -3,10 +3,9 @@ use alloc::sync::Arc;
 use alloc::vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::flags::xattr;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::flags::xattr;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::KernelError;
 
 use super::*;
@@ -96,16 +95,13 @@ fn mknod_creates_regular_files_and_fifos() {
     let mut buffer = [0u8; 1];
     assert_eq!(
         fifo.read(0, &mut buffer).err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
     assert_eq!(
         fifo.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
-    assert_eq!(
-        fifo.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EINVAL))
-    );
+    assert_eq!(fifo.truncate(0).err(), Some(KernelError::InvalidArgument));
 
     root.unlink("pipe").unwrap();
     assert_eq!(root.lookup("pipe").err(), Some(KernelError::NotFound));
@@ -138,10 +134,7 @@ fn mknod_rejects_duplicates_unsupported_and_invalid_types() {
     let full = root
         .mknod("full", Mode::new(S_IFCHR | 0o666), 0x107)
         .unwrap();
-    assert_eq!(
-        full.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(full.write(0, b"x").err(), Some(KernelError::NoSpaceLeft));
     let random = root
         .mknod("urandom", Mode::new(S_IFCHR | 0o666), 0x109)
         .unwrap();
@@ -153,7 +146,7 @@ fn mknod_rejects_duplicates_unsupported_and_invalid_types() {
     assert_eq!(block.rdev(), 0x801);
     assert_eq!(
         block.read(0, &mut sink).err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
 
     let socket = root.mknod("sock", Mode::new(S_IFSOCK | 0o755), 0).unwrap();
@@ -164,16 +157,13 @@ fn mknod_rejects_duplicates_unsupported_and_invalid_types() {
     let mut byte = [0u8; 1];
     assert_eq!(
         socket.read(0, &mut byte).err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
     assert_eq!(
         socket.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
-    assert_eq!(
-        socket.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EINVAL))
-    );
+    assert_eq!(socket.truncate(0).err(), Some(KernelError::InvalidArgument));
     root.unlink("sock").unwrap();
     assert_eq!(root.lookup("sock").err(), Some(KernelError::NotFound));
     for kind in [0, S_IFDIR, S_IFLNK] {
@@ -189,7 +179,7 @@ fn mknod_rejects_duplicates_unsupported_and_invalid_types() {
     let file = root.lookup("node").unwrap();
     assert_eq!(
         file.mknod("child", Mode::new(S_IFREG), 0).err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
 }
 
@@ -275,30 +265,21 @@ fn directory_errors() {
     );
     assert_eq!(
         file.create("x", Mode::new(0o644)).err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
-    assert_eq!(
-        file.readdir().err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
-    );
+    assert_eq!(file.readdir().err().unwrap(), KernelError::NotADirectory);
     let mut buf = [0u8; 1];
     assert_eq!(
         root.read(0, &mut buf).err().unwrap(),
-        KernelError::Abi(Errno::EISDIR)
+        KernelError::IsADirectory
     );
     let dir = root.mkdir("d", Mode::new(0o755)).unwrap();
-    assert_eq!(
-        root.unlink("d").err().unwrap(),
-        KernelError::Abi(Errno::EISDIR)
-    );
-    assert_eq!(
-        root.rmdir("f").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
-    );
+    assert_eq!(root.unlink("d").err().unwrap(), KernelError::IsADirectory);
+    assert_eq!(root.rmdir("f").err().unwrap(), KernelError::NotADirectory);
     dir.create("inner", Mode::new(0o644)).unwrap();
     assert_eq!(
         root.rmdir("d").err().unwrap(),
-        KernelError::Abi(Errno::ENOTEMPTY)
+        KernelError::DirectoryNotEmpty
     );
     assert!(root.rmdir("d").is_err());
 }
@@ -318,18 +299,12 @@ fn inode_file_honors_flags() {
     let file = root.create("rw", Mode::new(0o644)).unwrap();
 
     let mut reader = InodeFile::open(Arc::clone(&file), OpenFlags::RDONLY).unwrap();
-    assert_eq!(
-        reader.write(b"x").err().unwrap(),
-        KernelError::Abi(Errno::EBADF)
-    );
+    assert_eq!(reader.write(b"x").err().unwrap(), KernelError::BadHandle);
 
     let mut writer = InodeFile::open(Arc::clone(&file), OpenFlags::WRONLY).unwrap();
     assert_eq!(writer.write(b"abc").unwrap(), 3);
     let mut buf = [0u8; 3];
-    assert_eq!(
-        writer.read(&mut buf).err().unwrap(),
-        KernelError::Abi(Errno::EBADF)
-    );
+    assert_eq!(writer.read(&mut buf).err().unwrap(), KernelError::BadHandle);
 
     let mut appender =
         InodeFile::open(Arc::clone(&file), OpenFlags::WRONLY | OpenFlags::APPEND).unwrap();
@@ -340,7 +315,7 @@ fn inode_file_honors_flags() {
         InodeFile::open(Arc::clone(&file), OpenFlags::RDONLY | OpenFlags::DIRECTORY)
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
 }
 
@@ -414,7 +389,7 @@ fn xattr_set_get_list_and_remove() {
 
     assert_eq!(
         file.get_xattr("user.missing").err(),
-        Some(KernelError::Abi(Errno::ENODATA))
+        Some(KernelError::NoData)
     );
     file.set_xattr("user.beta", b"two", 0).unwrap();
     file.set_xattr("user.alpha", b"one", 0).unwrap();
@@ -432,7 +407,7 @@ fn xattr_set_get_list_and_remove() {
     file.remove_xattr("user.alpha").unwrap();
     assert_eq!(
         file.remove_xattr("user.alpha").err(),
-        Some(KernelError::Abi(Errno::ENODATA))
+        Some(KernelError::NoData)
     );
     assert_eq!(file.list_xattrs().unwrap(), vec![String::from("user.beta")]);
 
@@ -452,7 +427,7 @@ fn xattr_flags_and_namespaces() {
     );
     assert_eq!(
         file.set_xattr("user.new", b"v", xattr::REPLACE).err(),
-        Some(KernelError::Abi(Errno::ENODATA))
+        Some(KernelError::NoData)
     );
     assert_eq!(
         file.set_xattr("user.attr", b"v", xattr::CREATE | xattr::REPLACE)
@@ -470,12 +445,12 @@ fn xattr_flags_and_namespaces() {
     for name in ["trusted.x", "security.x", "system.x", "other.x"] {
         assert_eq!(
             file.get_xattr(name).err(),
-            Some(KernelError::Abi(Errno::EOPNOTSUPP)),
+            Some(KernelError::OperationNotSupported),
             "{name}"
         );
         assert_eq!(
             file.set_xattr(name, b"v", 0).err(),
-            Some(KernelError::Abi(Errno::EOPNOTSUPP)),
+            Some(KernelError::OperationNotSupported),
             "{name}"
         );
     }
@@ -523,7 +498,7 @@ fn xattr_limits() {
     long_name.push('x');
     assert_eq!(
         names.set_xattr(&long_name, b"v", 0).err(),
-        Some(KernelError::Abi(Errno::ERANGE))
+        Some(KernelError::RangeError)
     );
 
     let values = root.create("values", Mode::new(0o644)).unwrap();
@@ -534,11 +509,11 @@ fn xattr_limits() {
     let too_big = vec![0u8; xattr::SIZE_MAX + 1];
     assert_eq!(
         values.set_xattr("user.too_big", &too_big, 0).err(),
-        Some(KernelError::Abi(Errno::E2BIG))
+        Some(KernelError::ArgumentListTooLong)
     );
     assert_eq!(
         values.set_xattr("user.extra", b"x", 0).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
 
     values
@@ -552,25 +527,25 @@ fn wall_clock_helper_advances_with_uptime_and_clamps_epoch() {
     use super::node::wall_clock_timespec;
     assert_eq!(
         wall_clock_timespec(1_700_000_000, 0),
-        kernel_abi::structs::Timespec::new(1_700_000_000, 0)
+        kavrion_abi::types::Timespec::new(1_700_000_000, 0)
     );
     assert_eq!(
         wall_clock_timespec(1_700_000_000, 1_250_000_000),
-        kernel_abi::structs::Timespec::new(1_700_000_001, 250_000_000)
+        kavrion_abi::types::Timespec::new(1_700_000_001, 250_000_000)
     );
     assert_eq!(
         wall_clock_timespec(1_700_000_000, 5_999_999_999),
-        kernel_abi::structs::Timespec::new(1_700_000_005, 999_999_999)
+        kavrion_abi::types::Timespec::new(1_700_000_005, 999_999_999)
     );
     assert_eq!(
         wall_clock_timespec(-10, 2_500_000_000),
-        kernel_abi::structs::Timespec::new(0, 500_000_000)
+        kavrion_abi::types::Timespec::new(0, 500_000_000)
     );
 }
 
 #[test]
 fn timestamps_track_creation_writes_truncates_and_set_times() {
-    use kernel_abi::structs::Timespec;
+    use kavrion_abi::types::Timespec;
     let original_epoch = kernel_core::time::realtime_epoch();
     kernel_core::time::set_realtime_epoch(1_700_000_000);
     let (_fs, root) = fresh();

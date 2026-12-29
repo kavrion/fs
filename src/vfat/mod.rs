@@ -10,7 +10,6 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -273,7 +272,7 @@ impl VFatState {
         if self.writable {
             Ok(())
         } else {
-            Err(KernelError::Abi(Errno::EROFS))
+            Err(KernelError::ReadOnlyFilesystem)
         }
     }
 
@@ -292,7 +291,7 @@ impl VFatState {
         }
         block::write_sectors(self.device.as_ref(), u64::from(sector), buf).map_err(|error| {
             match error {
-                KernelError::Abi(Errno::EROFS) => KernelError::Abi(Errno::EROFS),
+                KernelError::ReadOnlyFilesystem => KernelError::ReadOnlyFilesystem,
                 _ => KernelError::Io,
             }
         })
@@ -530,7 +529,7 @@ impl VFatState {
             }
             scan = if scan >= max { min } else { scan + 1 };
         }
-        Err(KernelError::Abi(Errno::ENOSPC))
+        Err(KernelError::NoSpaceLeft)
     }
 
     pub(crate) fn zero_cluster(&mut self, cluster: u32) -> KernelResult<()> {
@@ -714,7 +713,7 @@ impl crate::vfs::FileSystem for VFatFs {
 
     fn mount(&self, _source: &str, flags: crate::mount::MountFlags) -> KernelResult<InodeRef> {
         if !flags.contains(crate::mount::MountFlags::RDONLY) && !self.writable {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         Ok(Arc::clone(&self.root))
     }

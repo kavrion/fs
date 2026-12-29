@@ -136,7 +136,7 @@ impl MountNamespace {
     ///
     /// Both paths are resolved through this namespace. A directory can only
     /// be bound onto a directory and a non-directory only onto a
-    /// non-directory; the mismatch is reported as `ENOTDIR`. `recursive` also
+    /// non-directory; the mismatch is reported as `NotADirectory`. `recursive` also
     /// clones every mount below `source`, remapping its target under `target`
     /// (`MS_REC`).
     pub fn bind_mount(
@@ -151,7 +151,7 @@ impl MountNamespace {
         let (source_inode, _) = walk_path(&self.mounts, &source, true, None)?;
         let (target_inode, _) = walk_path(&self.mounts, &target, true, None)?;
         if source_inode.file_type().is_dir() != target_inode.file_type().is_dir() {
-            return Err(KernelError::Abi(kernel_abi::Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let source_mount = self
             .covering_mount(&source)
@@ -299,7 +299,7 @@ impl MountNamespace {
     ///
     /// Selects the mount covering `target`. With `recursive`, every mount in
     /// the namespace whose target lives at or below that mount target is
-    /// updated too. Invalid masks or `set`/`clear` overlap fail with `EINVAL`
+    /// updated too. Invalid masks or `set`/`clear` overlap fail with `InvalidArgument`
     /// before any mount is modified.
     pub fn set_mount_attrs(
         &mut self,

@@ -2,9 +2,8 @@ use alloc::format;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::types::{Ino, Mode, Off, seek};
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::types::{Ino, Mode, Off, seek};
 use kernel_core::KernelError;
 
 use super::*;
@@ -87,7 +86,7 @@ fn readonly_mount_rejects_writes() {
     vfs.create("/f", Mode::new(0o644)).unwrap();
 
     let err = vfs.open("/f", OpenFlags::RDWR).err().unwrap();
-    assert_eq!(err, KernelError::Abi(Errno::EROFS));
+    assert_eq!(err, KernelError::ReadOnlyFilesystem);
     assert!(vfs.open("/f", OpenFlags::RDONLY).is_ok());
 }
 

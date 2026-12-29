@@ -12,8 +12,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -138,10 +137,7 @@ fn null_zero_and_full_behave() {
     let mut full_buffer = [0xffu8; 4];
     assert_eq!(full.read(0, &mut full_buffer).unwrap(), 4);
     assert_eq!(full_buffer, [0u8; 4]);
-    assert_eq!(
-        full.write(0, b"x").err().unwrap(),
-        KernelError::Abi(Errno::ENOSPC)
-    );
+    assert_eq!(full.write(0, b"x").err().unwrap(), KernelError::NoSpaceLeft);
 }
 
 #[test]
@@ -178,11 +174,11 @@ fn console_uses_installed_callbacks() {
         let node = root.lookup(name).unwrap();
         assert_eq!(
             node.read(0, &mut [0u8; 4]).err().unwrap(),
-            KernelError::Abi(Errno::ENXIO)
+            KernelError::NoSuchDeviceOrAddress
         );
         assert_eq!(
             node.write(0, b"x").err().unwrap(),
-            KernelError::Abi(Errno::ENXIO)
+            KernelError::NoSuchDeviceOrAddress
         );
     }
 
@@ -203,7 +199,7 @@ fn console_uses_installed_callbacks() {
     *CONSOLE_IO.lock() = None;
     assert_eq!(
         console.read(0, &mut input).err().unwrap(),
-        KernelError::Abi(Errno::ENXIO)
+        KernelError::NoSuchDeviceOrAddress
     );
 }
 
@@ -303,22 +299,25 @@ fn block_devices_register_after_mount_and_read_by_sectors() {
     assert_eq!(node.read(SECTOR_SIZE, &mut second).unwrap(), 512);
     assert_eq!(second, [1u8; 512]);
 
-    assert_eq!(node.read(1, &mut second), Err(KernelError::InvalidArgument));
-    assert_eq!(
-        node.read(0, &mut [0u8; 513]),
-        Err(KernelError::InvalidArgument)
-    );
+    let mut unaligned = [0u8; 512];
+    assert_eq!(node.read(1, &mut unaligned).unwrap(), 512);
+    assert_eq!(unaligned[0], 0);
+    assert_eq!(unaligned[511], 1);
+    let mut spanning = [0u8; 513];
+    assert_eq!(node.read(0, &mut spanning).unwrap(), 513);
+    assert_eq!(spanning[511], 0);
+    assert_eq!(spanning[512], 1);
     assert_eq!(
         node.read(4 * SECTOR_SIZE, &mut second),
         Err(KernelError::InvalidArgument)
     );
     assert_eq!(
         node.write(0, b"x").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         node.truncate(0).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 
     assert!(block_device("vda1").is_ok());
@@ -404,10 +403,13 @@ fn writable_block_nodes_accept_sector_writes_and_flush() {
     let root = mounted();
     register_block_device("vdz", pattern_device(2), 2 * SECTOR_SIZE, false).unwrap();
     let node = root.lookup("vdz").unwrap();
-    assert_eq!(
-        node.write(0, b"x").err().unwrap(),
-        KernelError::InvalidArgument
-    );
+    assert_eq!(node.write(1, b"AB").unwrap(), 2);
+    let mut edited = [0u8; 512];
+    assert_eq!(node.read(0, &mut edited).unwrap(), 512);
+    assert_eq!(edited[0], 0);
+    assert_eq!(edited[1], b'A');
+    assert_eq!(edited[2], b'B');
+    assert_eq!(edited[3], 0);
     let mut payload = [0u8; 512];
     payload[..4].copy_from_slice(b"test");
     assert_eq!(node.write(SECTOR_SIZE, &payload).unwrap(), 512);

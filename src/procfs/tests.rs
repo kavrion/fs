@@ -1,6 +1,6 @@
 use super::*;
 use crate::vfs::{File, FileType, Vfs};
-use kernel_abi::flags::OpenFlags;
+use kavrion_abi::flags::OpenFlags;
 
 use super::TEST_LOCK;
 
@@ -414,27 +414,27 @@ fn mutations_fail_with_erofs() {
     let version = root.lookup("version").unwrap();
     assert_eq!(
         version.write(0, b"x").unwrap_err(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         version.truncate(0).unwrap_err(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         root.create("new", Mode::new(0o644)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         root.mkdir("new", Mode::new(0o755)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         root.unlink("version").unwrap_err(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         root.rmdir("self").unwrap_err(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -450,13 +450,10 @@ fn vfs_mount_is_read_only_for_writers() {
     assert_eq!(read_all(&vfs.resolve("/proc/version").unwrap()), VERSION);
     assert_eq!(
         vfs.open("/proc/version", OpenFlags::RDWR).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     let mut reader = vfs.open("/proc/version", OpenFlags::RDONLY).unwrap();
-    assert_eq!(
-        reader.write(b"x").unwrap_err(),
-        KernelError::Abi(Errno::EBADF)
-    );
+    assert_eq!(reader.write(b"x").unwrap_err(), KernelError::BadHandle);
 }
 
 #[test]
@@ -528,7 +525,7 @@ fn proc_sys_exposes_kernel_identity_and_writable_hostname() {
     let osrelease = kernel.lookup("osrelease").expect("osrelease");
     assert_eq!(
         read_all(&osrelease),
-        alloc::format!("{}\n", kernel_abi::identity::OS_RELEASE).as_bytes()
+        alloc::format!("{}\n", kavrion_abi::identity::OS_RELEASE).as_bytes()
     );
     assert!(kernel.lookup("missing").is_err());
     let fs = sys.lookup("fs").expect("fs");
@@ -561,7 +558,7 @@ fn proc_sys_net_ping_group_range_defaults_and_validates_writes() {
         .expect("kernel")
         .lookup("cap_last_cap")
         .expect("cap_last_cap");
-    assert_eq!(cap.truncate(0), Err(KernelError::Abi(Errno::EROFS)));
+    assert_eq!(cap.truncate(0), Err(KernelError::ReadOnlyFilesystem));
 
     assert_eq!(range.write(0, b"1000 2000\n"), Ok(10));
     assert_eq!(read_all(&range), b"1000 2000\n");

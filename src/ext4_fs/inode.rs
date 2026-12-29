@@ -8,9 +8,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::vfs::{
@@ -86,7 +85,7 @@ impl Ext4Inode {
         if self.ctx.writable {
             Ok(())
         } else {
-            Err(KernelError::Abi(Errno::EROFS))
+            Err(KernelError::ReadOnlyFilesystem)
         }
     }
 
@@ -330,7 +329,7 @@ impl Inode for Ext4Inode {
         let mut filesystem = self.ctx.state.lock();
         let inode = self.slot.snapshot();
         if !inode.is_regular() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         let updated = filesystem
             .write_file_at(self.ino, offset, data, time)
@@ -461,7 +460,7 @@ impl Inode for Ext4Inode {
     fn hard_link(&self, name: &str, target: &InodeRef) -> KernelResult<()> {
         self.require_writable()?;
         if target.filesystem_id() != Some(self.ctx.fs_id) {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         let target_ino =
             u32::try_from(target.ino().get()).map_err(|_| KernelError::InvalidArgument)?;
@@ -493,10 +492,10 @@ impl Inode for Ext4Inode {
     fn rename(&self, old_name: &str, new_parent: &InodeRef, new_name: &str) -> KernelResult<()> {
         self.require_writable()?;
         if new_parent.filesystem_id() != Some(self.ctx.fs_id) {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         let new_parent_ino =
-            u32::try_from(new_parent.ino().get()).map_err(|_| KernelError::Abi(Errno::EXDEV))?;
+            u32::try_from(new_parent.ino().get()).map_err(|_| KernelError::CrossDeviceLink)?;
         let time = now_seconds();
         let mut filesystem = self.ctx.state.lock();
         let updated = filesystem
@@ -573,7 +572,7 @@ impl Inode for Ext4Inode {
             S_IFCHR => Ext4FileType::Character,
             S_IFBLK => Ext4FileType::Block,
             S_IFSOCK => Ext4FileType::Socket,
-            _ => return Err(KernelError::Abi(Errno::EINVAL)),
+            _ => return Err(KernelError::InvalidArgument),
         };
         let device = if matches!(kind, Ext4FileType::Character | Ext4FileType::Block) {
             meta::ext4_device_field(dev)
@@ -608,7 +607,7 @@ impl Inode for Ext4Inode {
         let mut filesystem = self.ctx.state.lock();
         match filesystem.get_xattr(self.ino, name) {
             Ok(Some(value)) => Ok(Arc::from(value)),
-            Ok(None) => Err(KernelError::Abi(Errno::ENODATA)),
+            Ok(None) => Err(KernelError::NoData),
             Err(error) => Err(map_xattr_error(error)),
         }
     }

@@ -19,7 +19,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 
 use crate::vfs::{FileType, S_IFLNK, S_IFREG};
 

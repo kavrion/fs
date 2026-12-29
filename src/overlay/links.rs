@@ -7,8 +7,7 @@
 
 use alloc::sync::Arc;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Ino;
+use kavrion_abi::types::Ino;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::vfs::{FileType, Inode, InodeRef};
@@ -21,11 +20,11 @@ use super::{
 /// Crea un enlace duro `name` en `node` apuntando a `target`.
 pub(super) fn hard_link(node: &OverlayInode, name: &str, target: &InodeRef) -> KernelResult<()> {
     if node.readonly {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     validate_new_name(name)?;
     if target.file_type().is_dir() {
-        return Err(KernelError::Abi(Errno::EPERM));
+        return Err(KernelError::NotPermitted);
     }
     match node.lookup(name) {
         Ok(_) => return Err(KernelError::AlreadyExists),
@@ -57,7 +56,7 @@ pub(super) fn hard_link(node: &OverlayInode, name: &str, target: &InodeRef) -> K
 /// Retira `name` de `node` sin ajustar su número de enlaces (renombrado).
 pub(super) fn take_child(node: &OverlayInode, name: &str) -> KernelResult<InodeRef> {
     if node.readonly {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     validate_new_name(name)?;
     let upper_dir = node.upper_dir()?;
@@ -76,7 +75,7 @@ pub(super) fn take_child(node: &OverlayInode, name: &str) -> KernelResult<InodeR
     if kind.is_dir() {
         // Renombrar directorios necesita metadatos redirect/opaque; se
         // notifica como cambio de dispositivo en lugar de corromper las capas.
-        return Err(KernelError::Abi(Errno::EXDEV));
+        return Err(KernelError::CrossDeviceLink);
     }
     if upper.is_none() {
         let child = OverlayInode::new(
@@ -101,7 +100,7 @@ pub(super) fn take_child(node: &OverlayInode, name: &str) -> KernelResult<InodeR
 /// Inserta un inodo existente bajo `name` sin ajustar su número de enlaces.
 pub(super) fn put_child(node: &OverlayInode, name: &str, inode: InodeRef) -> KernelResult<()> {
     if node.readonly {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     validate_new_name(name)?;
     let upper_dir = node.upper_dir()?;

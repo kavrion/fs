@@ -24,8 +24,8 @@
 //! [`CgroupHandle`] or an optional kernel hook installed with
 //! [`set_cpu_stat_hook`]. Limits are stored per node using `u64::MAX` for the
 //! `max` token and are never enforced: there is no scheduler behind them.
-//! Read-only attributes fail with `EROFS`; malformed limits and PIDs fail with
-//! `EINVAL`. All nodes are owned by `0:0` with mode `0755` (directories) or
+//! Read-only attributes fail with `ReadOnlyFilesystem`; malformed limits and PIDs fail with
+//! `InvalidArgument`. All nodes are owned by `0:0` with mode `0755` (directories) or
 //! `0644` (files).
 //!
 //! The implementation is split by responsibility: [`inode`] owns the VFS

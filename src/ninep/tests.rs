@@ -8,9 +8,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use std::sync::Mutex;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::MountFlags;
@@ -324,9 +323,9 @@ fn send(mut msg: Vec<u8>, response: &mut [u8], tag: u16) -> KernelResult<usize> 
     Ok(msg.len())
 }
 
-fn error_msg(errno: Errno) -> Vec<u8> {
+fn error_msg(code: u32) -> Vec<u8> {
     let mut w = Writer::new(RLERROR);
-    w.u32(errno.as_i32() as u32);
+    w.u32(code);
     w.finish().unwrap()
 }
 
@@ -353,7 +352,7 @@ impl NinePChannel for MockChannel {
                 let version = r.string()?;
                 r.done()?;
                 if client_msize == 0 || client_msize > MAX_MSIZE || version != VERSION {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 if state.fault == Some(Fault::OversizedVersion) {
                     let mut msg = vec![0u8; IOHDRSZ];
@@ -378,7 +377,7 @@ impl NinePChannel for MockChannel {
                 let n_uname = r.u32()?;
                 r.done()?;
                 if fid != ROOT_FID || afid != NOFID || uname != "root" || n_uname != 0 {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 state.attach_tag = Some(String::from(aname));
                 if state.fault == Some(Fault::TruncatedAttach) {
@@ -395,7 +394,7 @@ impl NinePChannel for MockChannel {
                 let newfid = r.u32()?;
                 let count = r.u16()? as usize;
                 if count > MAX_WALK {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 let mut names = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -404,7 +403,7 @@ impl NinePChannel for MockChannel {
                 r.done()?;
                 state.last_walk = count;
                 let Some(mut cur) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::MalformedWalk) {
                     state.fids.insert(newfid, cur);
@@ -427,7 +426,7 @@ impl NinePChannel for MockChannel {
                     state.fids.insert(newfid, cur);
                 }
                 if qids.is_empty() && !names.is_empty() {
-                    return send(error_msg(Errno::ENOENT), response, tag);
+                    return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 }
                 let mut w = Writer::new(RWALK);
                 w.u16(qids.len() as u16);
@@ -441,13 +440,13 @@ impl NinePChannel for MockChannel {
                 let flags = r.u32()?;
                 r.done()?;
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if flags & 0o3 == 0o3 {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 if node == DENIED {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let mut w = Writer::new(RLOPEN);
                 w.qid(state.qid(node));
@@ -461,10 +460,10 @@ impl NinePChannel for MockChannel {
                 r.done()?;
                 state.reads.push(count);
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::ReadError) {
-                    return send(error_msg(Errno::EIO), response, tag);
+                    return send(error_msg(wire_error::IO), response, tag);
                 }
                 if state.fault == Some(Fault::HugeRead) {
                     let mut w = Writer::new(RREAD);
@@ -502,7 +501,7 @@ impl NinePChannel for MockChannel {
                 let count = r.u32()?;
                 r.done()?;
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::MalformedDirent) && state.is_dir(node) {
                     let mut w = Writer::new(RREADDIR);
@@ -526,13 +525,13 @@ impl NinePChannel for MockChannel {
                 r.u64()?;
                 r.done()?;
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::GetattrError) {
-                    return send(error_msg(Errno::EIO), response, tag);
+                    return send(error_msg(wire_error::IO), response, tag);
                 }
                 let Some(entry) = state.nodes.get(&node) else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 let size = if entry.qtype & QT_DIR != 0 {
                     0
@@ -569,19 +568,19 @@ impl NinePChannel for MockChannel {
                 let gid = r.u32()?;
                 r.done()?;
                 let Some(dir) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::CreateError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 if state.child(dir, &name).is_some() {
-                    return send(error_msg(Errno::EEXIST), response, tag);
+                    return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
                 if flags & O_CREAT == 0 {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 let mut node = MockNode::file(FileType::File.to_mode() | (mode & 0o7777), b"");
                 node.gid = gid;
@@ -606,19 +605,19 @@ impl NinePChannel for MockChannel {
                 r.done()?;
                 state.writes.push(count);
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::WriteError) {
-                    return send(error_msg(Errno::EIO), response, tag);
+                    return send(error_msg(wire_error::IO), response, tag);
                 }
                 let Some(entry) = state.nodes.get_mut(&node) else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if entry.qtype & (QT_DIR | QT_SYMLINK) != 0 {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 let Some(end) = offset.checked_add(data.len() as u64) else {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 };
                 let end = end as usize;
                 if end > entry.data.len() {
@@ -645,16 +644,16 @@ impl NinePChannel for MockChannel {
                 let gid = r.u32()?;
                 r.done()?;
                 if state.fault == Some(Fault::MkdirError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(dir) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 if state.child(dir, &name).is_some() {
-                    return send(error_msg(Errno::EEXIST), response, tag);
+                    return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
                 let mut node = MockNode::dir(FileType::Dir.to_mode() | (mode & 0o7777));
                 node.gid = gid;
@@ -676,16 +675,16 @@ impl NinePChannel for MockChannel {
                 let gid = r.u32()?;
                 r.done()?;
                 if state.fault == Some(Fault::SymlinkError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(dir) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 if state.child(dir, &name).is_some() {
-                    return send(error_msg(Errno::EEXIST), response, tag);
+                    return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
                 let mut node = MockNode::symlink(&target);
                 node.gid = gid;
@@ -707,16 +706,16 @@ impl NinePChannel for MockChannel {
                 let gid = r.u32()?;
                 r.done()?;
                 if state.fault == Some(Fault::MknodError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(dir) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 if state.child(dir, &name).is_some() {
-                    return send(error_msg(Errno::EEXIST), response, tag);
+                    return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
                 let mut node = MockNode::file(mode, b"");
                 node.gid = gid;
@@ -735,19 +734,19 @@ impl NinePChannel for MockChannel {
                 let name = String::from(r.string()?);
                 r.done()?;
                 if state.fault == Some(Fault::LinkError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(dir) = state.fids.get(&dir_fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 let Some(target) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.child(dir, &name).is_some() {
-                    return send(error_msg(Errno::EEXIST), response, tag);
+                    return send(error_msg(wire_error::ALREADY_EXISTS), response, tag);
                 }
                 if let Some(entry) = state.nodes.get_mut(&target) {
                     entry.nlink = entry.nlink.saturating_add(1);
@@ -765,19 +764,19 @@ impl NinePChannel for MockChannel {
                 let new_name = String::from(r.string()?);
                 r.done()?;
                 if state.fault == Some(Fault::RenameError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(old_dir) = state.fids.get(&old_dir_fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 let Some(new_dir) = state.fids.get(&new_dir_fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(old_dir) || !state.is_dir(new_dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 let Some(source) = state.child(old_dir, &old_name) else {
-                    return send(error_msg(Errno::ENOENT), response, tag);
+                    return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 };
                 if old_dir == new_dir && old_name == new_name {
                     let w = Writer::new(RRENAMEAT);
@@ -794,7 +793,7 @@ impl NinePChannel for MockChannel {
                             .get(&existing)
                             .is_some_and(|node| node.children.is_empty());
                         if !empty {
-                            return send(error_msg(Errno::ENOTEMPTY), response, tag);
+                            return send(error_msg(wire_error::DIRECTORY_NOT_EMPTY), response, tag);
                         }
                     }
                     if let Some(entry) = state.nodes.get_mut(&new_dir) {
@@ -830,31 +829,31 @@ impl NinePChannel for MockChannel {
                 let flags = r.u32()?;
                 r.done()?;
                 if state.fault == Some(Fault::UnlinkError) {
-                    return send(error_msg(Errno::EACCES), response, tag);
+                    return send(error_msg(wire_error::PERMISSION_DENIED), response, tag);
                 }
                 let Some(dir) = state.fids.get(&dir_fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if !state.is_dir(dir) {
-                    return send(error_msg(Errno::ENOTDIR), response, tag);
+                    return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                 }
                 let Some(child) = state.child(dir, &name) else {
-                    return send(error_msg(Errno::ENOENT), response, tag);
+                    return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 };
                 let is_dir = state.is_dir(child);
                 if flags & AT_REMOVEDIR != 0 {
                     if !is_dir {
-                        return send(error_msg(Errno::ENOTDIR), response, tag);
+                        return send(error_msg(wire_error::NOT_A_DIRECTORY), response, tag);
                     }
                     let non_empty = state
                         .nodes
                         .get(&child)
                         .is_some_and(|node| !node.children.is_empty());
                     if non_empty {
-                        return send(error_msg(Errno::ENOTEMPTY), response, tag);
+                        return send(error_msg(wire_error::DIRECTORY_NOT_EMPTY), response, tag);
                     }
                 } else if is_dir {
-                    return send(error_msg(Errno::EISDIR), response, tag);
+                    return send(error_msg(wire_error::IS_A_DIRECTORY), response, tag);
                 }
                 if let Some(entry) = state.nodes.get_mut(&dir) {
                     entry.children.remove(&name);
@@ -874,19 +873,19 @@ impl NinePChannel for MockChannel {
                 let fid = r.u32()?;
                 r.done()?;
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 if state.fault == Some(Fault::ReadlinkError) {
-                    return send(error_msg(Errno::EIO), response, tag);
+                    return send(error_msg(wire_error::IO), response, tag);
                 }
                 let Some(entry) = state.nodes.get(&node) else {
-                    return send(error_msg(Errno::ENOENT), response, tag);
+                    return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 };
                 if entry.qtype & QT_SYMLINK == 0 {
-                    return send(error_msg(Errno::EINVAL), response, tag);
+                    return send(error_msg(wire_error::INVALID_ARGUMENT), response, tag);
                 }
                 let Ok(target) = core::str::from_utf8(&entry.data) else {
-                    return send(error_msg(Errno::EIO), response, tag);
+                    return send(error_msg(wire_error::IO), response, tag);
                 };
                 let mut w = Writer::new(RREADLINK);
                 w.string(target)?;
@@ -903,13 +902,13 @@ impl NinePChannel for MockChannel {
                 let mtime = Timespec::new(r.u64()? as i64, r.u64()? as i64);
                 r.done()?;
                 if state.fault == Some(Fault::SetattrError) {
-                    return send(error_msg(Errno::EPERM), response, tag);
+                    return send(error_msg(wire_error::NOT_PERMITTED), response, tag);
                 }
                 let Some(node) = state.fids.get(&fid).copied() else {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 };
                 let Some(entry) = state.nodes.get_mut(&node) else {
-                    return send(error_msg(Errno::ENOENT), response, tag);
+                    return send(error_msg(wire_error::NOT_FOUND), response, tag);
                 };
                 if valid & SETATTR_MODE != 0 {
                     entry.mode = (entry.mode & S_IFMT) | (mode & 0o7777);
@@ -958,12 +957,12 @@ impl NinePChannel for MockChannel {
                 r.done()?;
                 state.clunks += 1;
                 if state.fids.remove(&fid).is_none() {
-                    return send(error_msg(Errno::EBADF), response, tag);
+                    return send(error_msg(wire_error::BAD_HANDLE), response, tag);
                 }
                 let w = Writer::new(RCLUNK);
                 send(w.finish()?, response, tag)
             }
-            _ => send(error_msg(Errno::ENOSYS), response, tag),
+            _ => send(error_msg(wire_error::NOT_SUPPORTED), response, tag),
         }
     }
 }
@@ -1036,14 +1035,8 @@ fn lookup_read_and_lookup_errors() {
             KernelError::InvalidArgument
         );
     }
-    assert_eq!(
-        root.lookup("missing").err().unwrap(),
-        KernelError::Abi(Errno::ENOENT)
-    );
-    assert_eq!(
-        hello.lookup("x").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
-    );
+    assert_eq!(root.lookup("missing").err().unwrap(), KernelError::NotFound);
+    assert_eq!(hello.lookup("x").err().unwrap(), KernelError::NotADirectory);
     assert_fids_clean(&mock);
 }
 
@@ -1058,10 +1051,7 @@ fn nested_lookup_and_partial_walk_cleanup() {
     assert_eq!(nested.read(0, &mut buf).unwrap(), 7);
     assert_eq!(&buf, b"nested\n");
     assert_eq!(mock.last_walk(), 2);
-    assert_eq!(
-        dir.lookup("missing").err().unwrap(),
-        KernelError::Abi(Errno::ENOENT)
-    );
+    assert_eq!(dir.lookup("missing").err().unwrap(), KernelError::NotFound);
     assert_fids_clean(&mock);
 }
 
@@ -1088,14 +1078,11 @@ fn readdir_parses_dotl_entries_and_types() {
             .any(|entry| entry.name == "nested.txt" && entry.file_type == FileType::File)
     );
     let file = fs.root().lookup("hello.txt").unwrap();
-    assert_eq!(
-        file.readdir().unwrap_err(),
-        KernelError::Abi(Errno::ENOTDIR)
-    );
+    assert_eq!(file.readdir().unwrap_err(), KernelError::NotADirectory);
     let mut one = [0u8; 1];
     assert_eq!(
         fs.root().read(0, &mut one).unwrap_err(),
-        KernelError::Abi(Errno::EISDIR)
+        KernelError::IsADirectory
     );
     assert_fids_clean(&mock);
 }
@@ -1127,7 +1114,7 @@ fn create_write_read_and_truncate() {
     assert_eq!(root.lookup("new.txt").unwrap().ino(), file.ino());
     assert_eq!(
         root.create("new.txt", Mode::new(0o644)).err().unwrap(),
-        KernelError::Abi(Errno::EEXIST)
+        KernelError::AlreadyExists
     );
     assert_fids_clean(&mock);
 }
@@ -1165,7 +1152,7 @@ fn mkdir_mknod_symlink_and_readlink() {
         dir.mknod("chr", Mode::new(crate::vfs::S_IFCHR | 0o600), 0)
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::EOPNOTSUPP)
+        KernelError::OperationNotSupported
     );
     let link = root.symlink("link", "d/reg").unwrap();
     assert_eq!(link.file_type(), FileType::Symlink);
@@ -1176,12 +1163,9 @@ fn mkdir_mknod_symlink_and_readlink() {
     assert_eq!(&buf[..5], b"d/reg");
     assert_eq!(
         link.write(0, b"x").unwrap_err(),
-        KernelError::Abi(Errno::EINVAL)
+        KernelError::InvalidArgument
     );
-    assert_eq!(
-        link.truncate(0).unwrap_err(),
-        KernelError::Abi(Errno::EINVAL)
-    );
+    assert_eq!(link.truncate(0).unwrap_err(), KernelError::InvalidArgument);
     assert_fids_clean(&mock);
 }
 
@@ -1202,28 +1186,22 @@ fn hard_link_rename_and_stale_wrapper() {
         mock.last_rename(),
         Some((String::from("a"), String::from("moved")))
     );
-    assert_eq!(
-        root.lookup("a").err().unwrap(),
-        KernelError::Abi(Errno::ENOENT)
-    );
+    assert_eq!(root.lookup("a").err().unwrap(), KernelError::NotFound);
     let moved = dir.lookup("moved").unwrap();
     assert_eq!(moved.ino(), file.ino());
     let mut buf = [0u8; 4];
     assert_eq!(moved.read(0, &mut buf).unwrap(), 4);
     assert_eq!(&buf, b"data");
-    assert_eq!(
-        file.read(0, &mut buf).unwrap_err(),
-        KernelError::Abi(Errno::ENOENT)
-    );
+    assert_eq!(file.read(0, &mut buf).unwrap_err(), KernelError::NotFound);
     let other = MockChannel::new();
     let other_fs = NinePFs::new(Arc::new(other), "host1").unwrap();
     assert_eq!(
         root.rename("b", &other_fs.root(), "x").unwrap_err(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert_eq!(
         root.hard_link("x", &other_fs.root()).unwrap_err(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert_fids_clean(&mock);
 }
@@ -1234,24 +1212,12 @@ fn unlink_rmdir_and_errno_mapping() {
     let root = fs.root();
     let dir = root.mkdir("d", Mode::new(0o755)).unwrap();
     dir.create("f", Mode::new(0o644)).unwrap();
-    assert_eq!(
-        root.rmdir("d").unwrap_err(),
-        KernelError::Abi(Errno::ENOTEMPTY)
-    );
-    assert_eq!(
-        root.unlink("d").unwrap_err(),
-        KernelError::Abi(Errno::EISDIR)
-    );
+    assert_eq!(root.rmdir("d").unwrap_err(), KernelError::DirectoryNotEmpty);
+    assert_eq!(root.unlink("d").unwrap_err(), KernelError::IsADirectory);
     dir.unlink("f").unwrap();
     root.rmdir("d").unwrap();
-    assert_eq!(
-        root.lookup("d").err().unwrap(),
-        KernelError::Abi(Errno::ENOENT)
-    );
-    assert_eq!(
-        root.unlink("missing").unwrap_err(),
-        KernelError::Abi(Errno::ENOENT)
-    );
+    assert_eq!(root.lookup("d").err().unwrap(), KernelError::NotFound);
+    assert_eq!(root.unlink("missing").unwrap_err(), KernelError::NotFound);
     assert_fids_clean(&mock);
 }
 
@@ -1298,19 +1264,19 @@ fn mutation_errors_release_temporary_fids() {
     mock.set_fault(Some(Fault::CreateError));
     assert_eq!(
         root.create("a", Mode::new(0o644)).err().unwrap(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::MkdirError));
     assert_eq!(
         root.mkdir("d", Mode::new(0o755)).err().unwrap(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::SymlinkError));
     assert_eq!(
         root.symlink("s", "x").err().unwrap(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::MknodError));
@@ -1318,7 +1284,7 @@ fn mutation_errors_release_temporary_fids() {
         root.mknod("f", Mode::new(S_IFIFO | 0o600), 0)
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(None);
@@ -1326,34 +1292,31 @@ fn mutation_errors_release_temporary_fids() {
     mock.set_fault(Some(Fault::LinkError));
     assert_eq!(
         root.hard_link("link", &file).unwrap_err(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::RenameError));
     assert_eq!(
         root.rename("file", &root, "renamed").unwrap_err(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::UnlinkError));
     assert_eq!(
         root.unlink("hello.txt").unwrap_err(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
     mock.set_fault(None);
     let link = root.symlink("s", "target").unwrap();
     mock.set_fault(Some(Fault::ReadlinkError));
     let mut buf = [0u8; 8];
-    assert_eq!(
-        link.read(0, &mut buf).unwrap_err(),
-        KernelError::Abi(Errno::EIO)
-    );
+    assert_eq!(link.read(0, &mut buf).unwrap_err(), KernelError::Io);
     assert_fids_clean(&mock);
     mock.set_fault(Some(Fault::SetattrError));
     assert_eq!(
         file.set_mode(Mode::new(0o600)).unwrap_err(),
-        KernelError::Abi(Errno::EPERM)
+        KernelError::NotPermitted
     );
     assert_fids_clean(&mock);
 }
@@ -1406,7 +1369,7 @@ fn getattr_error_releases_walk_fid() {
     mock.set_fault(Some(Fault::GetattrError));
     assert_eq!(
         fs.root().lookup("hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::EIO)
+        KernelError::Io
     );
     assert_fids_clean(&mock);
     assert!(mock.clunks() > 0);
@@ -1419,7 +1382,7 @@ fn open_error_releases_fid_and_maps_errno() {
     let mut buf = [0u8; 1];
     assert_eq!(
         denied.read(0, &mut buf).unwrap_err(),
-        KernelError::Abi(Errno::EACCES)
+        KernelError::PermissionDenied
     );
     assert_fids_clean(&mock);
 }
@@ -1430,10 +1393,7 @@ fn read_error_releases_fid_and_maps_errno() {
     let hello = fs.root().lookup("hello.txt").unwrap();
     mock.set_fault(Some(Fault::ReadError));
     let mut buf = [0u8; 4];
-    assert_eq!(
-        hello.read(0, &mut buf).unwrap_err(),
-        KernelError::Abi(Errno::EIO)
-    );
+    assert_eq!(hello.read(0, &mut buf).unwrap_err(), KernelError::Io);
     assert_fids_clean(&mock);
 }
 

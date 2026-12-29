@@ -1,9 +1,8 @@
 //! Open-file abstraction, filesystem driver and mount traits.
 
-use kernel_abi::Errno;
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::types::Off;
-use kernel_abi::types::seek;
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::types::Off;
+use kavrion_abi::types::seek;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::MountFlags;
@@ -39,10 +38,10 @@ impl InodeFile {
     pub fn open(inode: InodeRef, flags: OpenFlags) -> KernelResult<Self> {
         let file_type = inode.file_type();
         if file_type.is_dir() && (flags.bits() & 0o3) != 0 {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         if flags.contains(OpenFlags::DIRECTORY) && !file_type.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         Ok(Self::new(inode, flags))
     }
@@ -71,7 +70,7 @@ impl File for InodeFile {
 
     fn read(&mut self, buf: &mut [u8]) -> KernelResult<usize> {
         if !self.readable() {
-            return Err(KernelError::Abi(Errno::EBADF));
+            return Err(KernelError::BadHandle);
         }
         let read = self.inode.read(self.offset, buf)?;
         self.offset += read as u64;
@@ -80,7 +79,7 @@ impl File for InodeFile {
 
     fn write(&mut self, data: &[u8]) -> KernelResult<usize> {
         if !self.writable() {
-            return Err(KernelError::Abi(Errno::EBADF));
+            return Err(KernelError::BadHandle);
         }
         if self.flags.contains(OpenFlags::APPEND) {
             self.offset = self.inode.size();
@@ -102,7 +101,7 @@ impl File for InodeFile {
             return Err(KernelError::InvalidArgument);
         }
         if new_offset > u64::MAX as i128 {
-            return Err(KernelError::Abi(Errno::EOVERFLOW));
+            return Err(KernelError::Overflow);
         }
         self.offset = new_offset as u64;
         Ok(self.offset)

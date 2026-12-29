@@ -8,16 +8,13 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use super::OverlayInode;
 
 /// Lee un atributo extendido del inodo efectivo.
 pub(super) fn get_xattr(node: &OverlayInode, name: &str) -> KernelResult<Arc<[u8]>> {
-    node.backing()
-        .ok_or(KernelError::Abi(Errno::ENODATA))?
-        .get_xattr(name)
+    node.backing().ok_or(KernelError::NoData)?.get_xattr(name)
 }
 
 /// Escribe un atributo extendido; materializa el inodo si hace falta.
@@ -33,7 +30,7 @@ pub(super) fn set_xattr(
 /// Lista los atributos extendidos del inodo efectivo.
 pub(super) fn list_xattrs(node: &OverlayInode) -> KernelResult<Vec<String>> {
     node.backing()
-        .ok_or(KernelError::Abi(Errno::EOPNOTSUPP))?
+        .ok_or(KernelError::OperationNotSupported)?
         .list_xattrs()
 }
 

@@ -4,8 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::cell::RefCell;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::KernelError;
 
 use crate::mount::MountFlags;
@@ -151,7 +150,7 @@ fn cpu_files_have_defaults_validation_and_node_isolation() {
 
     assert_eq!(
         write_text(&attr(&scope, "cpu.stat"), "1").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }
 

@@ -32,10 +32,7 @@ fn root_lists_ptmx_and_allocates_slave_metadata() {
 
     assert_eq!(root.lookup("pts").err(), Some(KernelError::NotFound));
     assert_eq!(root.lookup("").err(), Some(KernelError::InvalidArgument));
-    assert_eq!(
-        ptmx.lookup("child").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
-    );
+    assert_eq!(ptmx.lookup("child").err(), Some(KernelError::NotADirectory));
 }
 
 #[test]
@@ -44,16 +41,16 @@ fn reads_and_writes_defer_to_the_pty_layer() {
     let mut buffer = [0u8; 4];
     assert_eq!(
         root.read(0, &mut buffer).err(),
-        Some(KernelError::Abi(Errno::EISDIR))
+        Some(KernelError::IsADirectory)
     );
     let ptmx = root.lookup("ptmx").unwrap();
     assert_eq!(
         ptmx.read(0, &mut buffer).err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
     assert_eq!(
         ptmx.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::ENXIO))
+        Some(KernelError::NoSuchDeviceOrAddress)
     );
 }
 
@@ -62,19 +59,19 @@ fn mutations_fail_with_erofs() {
     let root = mounted();
     assert_eq!(
         root.create("new", Mode::new(0o644)).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.mkdir("new", Mode::new(0o755)).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.unlink("ptmx").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.lookup("ptmx").unwrap().truncate(0).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }
 
@@ -108,11 +105,11 @@ fn slave_nodes_support_chown_and_chmod_like_devpts() {
     // The root and ptmx nodes remain read-only.
     assert_eq!(
         root.set_owner(1, 1).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.lookup("ptmx").unwrap().set_owner(1, 1).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         root.lookup("ptmx").unwrap().rdev(),

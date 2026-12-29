@@ -1,6 +1,6 @@
 use super::*;
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 
 #[test]
 fn tmpfs_with_mount_data_applies_mode_and_size() {
@@ -11,10 +11,7 @@ fn tmpfs_with_mount_data_applies_mode_and_size() {
     let file = root.create("f", Mode::new(0o644)).unwrap();
     assert_eq!(file.write(0, &[1u8; 4096]).unwrap(), 4096);
     assert_eq!(fs.used_bytes(), 4096);
-    assert_eq!(
-        file.write(4096, b"x").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(file.write(4096, b"x").err(), Some(KernelError::NoSpaceLeft));
     assert_eq!(file.size(), 4096);
 }
 
@@ -96,23 +93,23 @@ fn tmpfs_nr_inodes_caps_create_mkdir_mknod_and_symlink() {
     assert_eq!(fs.live_inodes(), 3);
     assert_eq!(
         root.create("b", Mode::new(0o644)).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
     assert_eq!(
         root.mkdir("dir2", Mode::new(0o755)).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
     assert_eq!(
         root.mknod("pipe", Mode::new(S_IFIFO | 0o600), 0).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
     assert_eq!(
         root.mknod("sock", Mode::new(S_IFSOCK | 0o755), 0).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
     assert_eq!(
         root.symlink("ln", "/a").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
+        Some(KernelError::NoSpaceLeft)
     );
     assert_eq!(fs.live_inodes(), 3);
 

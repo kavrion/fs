@@ -6,9 +6,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -39,14 +38,14 @@ impl TmpAccounting {
         }
     }
 
-    /// Reserve one live inode, failing with `ENOSPC` at `nr_inodes=`.
+    /// Reserve one live inode, failing with `NoSpaceLeft` at `nr_inodes=`.
     pub(super) fn reserve_inode(&self) -> KernelResult<()> {
         let limit = self.inode_limit.load(Ordering::Acquire);
         let mut live = self.live_inodes.load(Ordering::Relaxed);
         loop {
-            let next = live.checked_add(1).ok_or(KernelError::Abi(Errno::ENOSPC))?;
+            let next = live.checked_add(1).ok_or(KernelError::NoSpaceLeft)?;
             if limit != TMPFS_UNLIMITED && next > limit {
-                return Err(KernelError::Abi(Errno::ENOSPC));
+                return Err(KernelError::NoSpaceLeft);
             }
             match self.live_inodes.compare_exchange_weak(
                 live,
@@ -94,7 +93,7 @@ impl TmpAccounting {
         self.live_inodes.load(Ordering::Acquire)
     }
 
-    /// Reserve `bytes` of growth, failing with `ENOSPC` when the `size=`
+    /// Reserve `bytes` of growth, failing with `NoSpaceLeft` when the `size=`
     /// limit would be exceeded.
     pub(super) fn reserve(&self, bytes: u64) -> KernelResult<()> {
         if bytes == 0 {
@@ -103,11 +102,9 @@ impl TmpAccounting {
         let limit = self.limit.load(Ordering::Acquire);
         let mut used = self.used.load(Ordering::Relaxed);
         loop {
-            let next = used
-                .checked_add(bytes)
-                .ok_or(KernelError::Abi(Errno::ENOSPC))?;
+            let next = used.checked_add(bytes).ok_or(KernelError::NoSpaceLeft)?;
             if limit != TMPFS_UNLIMITED && next > limit {
-                return Err(KernelError::Abi(Errno::ENOSPC));
+                return Err(KernelError::NoSpaceLeft);
             }
             match self
                 .used
@@ -397,7 +394,7 @@ impl TmpInode {
     ///
     /// The snapshot is stored with the namespace generation captured before
     /// the children map is read, so a concurrent mutation cannot leave a stale
-    /// listing cached. Non-directories report `ENOTDIR`.
+    /// listing cached. Non-directories report `NotADirectory`.
     pub(super) fn readdir_snapshot(&self) -> KernelResult<Arc<Vec<DirEntry>>> {
         if let Some(listing) = self.listing.lock().clone() {
             return Ok(listing);
@@ -406,7 +403,7 @@ impl TmpInode {
         let entries = {
             let data = self.data.lock();
             let NodeData::Dir(children) = &*data else {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             };
             let mut entries = Vec::with_capacity(children.len() + 2);
             entries.push(DirEntry::new(String::from("."), self.ino, FileType::Dir));

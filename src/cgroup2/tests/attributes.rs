@@ -3,8 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::KernelError;
 
 use crate::vfs::FileType;
@@ -63,6 +62,6 @@ fn new_attributes_exist_inside_child_cgroups() {
     );
     assert_eq!(
         child.rmdir("pids.max").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
+        Some(KernelError::NotADirectory)
     );
 }

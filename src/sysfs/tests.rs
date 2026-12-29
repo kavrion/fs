@@ -5,9 +5,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::KernelError;
 
 use super::attr::{ATTR_MODE, LINK_MODE, WRITE_ATTR_MODE};
@@ -684,7 +683,16 @@ fn drm_devices_expose_a_virtio_parent_device_for_libdrm() {
 
         let drm_dir = parent.lookup("drm").unwrap();
         assert_eq!(drm_dir.file_type(), FileType::Dir);
-        expect_names(&drm_dir, &[".", ".."]);
+        expect_names(&drm_dir, &[".", "..", "card0", "renderD128"]);
+        for target in ["card0", "renderD128"] {
+            let link = drm_dir.lookup(target).unwrap();
+            assert_eq!(link.file_type(), FileType::Symlink);
+            assert_eq!(
+                read_all(&link),
+                format!("../../../{target}").as_bytes(),
+                "{name} device/drm/{target}"
+            );
+        }
 
         let subsystem = parent.lookup("subsystem").unwrap();
         assert_eq!(subsystem.file_type(), FileType::Symlink);
@@ -723,6 +731,15 @@ fn drm_devices_expose_a_virtio_parent_device_for_libdrm() {
         let drm_path = format!("{dev_path}/drm");
         let drm_dir = vfs.resolve(&drm_path).unwrap();
         assert_eq!(drm_dir.file_type(), FileType::Dir);
+        let names = vfs.resolve(&drm_path).unwrap().readdir().unwrap();
+        assert!(
+            names.iter().any(|entry| entry.name.starts_with("renderD")),
+            "libdrm drmGetRenderDeviceNameFromFd needs a renderD entry under {drm_path}"
+        );
+        assert_eq!(
+            read_all(&vfs.resolve(&format!("{drm_path}/renderD128/dev")).unwrap()),
+            b"226:128\n"
+        );
 
         let uevent_path = format!("{dev_path}/uevent");
         vfs.open(&uevent_path, OpenFlags::RDONLY)
@@ -777,11 +794,11 @@ fn unknown_paths_are_not_found() {
         lookup(&root, "devices/virtual/net/eth0/uevent")
             .lookup("x")
             .err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
+        Some(KernelError::NotADirectory)
     );
     assert_eq!(
         lookup(&root, "class/net/eth0").lookup("uevent").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
+        Some(KernelError::NotADirectory)
     );
     assert_eq!(
         lookup(&root, "class/block").lookup("sda").err(),
@@ -795,7 +812,7 @@ fn unknown_paths_are_not_found() {
     );
     assert_eq!(
         lookup(&root, "dev/char/4:64").lookup("x").err(),
-        Some(KernelError::Abi(Errno::ENOTDIR))
+        Some(KernelError::NotADirectory)
     );
     assert_eq!(
         lookup(&root, "dev/char").lookup("not-a-number").err(),
@@ -804,11 +821,11 @@ fn unknown_paths_are_not_found() {
     let mut buffer = [0u8; 4];
     assert_eq!(
         lookup(&root, "class").read(0, &mut buffer).err(),
-        Some(KernelError::Abi(Errno::EISDIR))
+        Some(KernelError::IsADirectory)
     );
     assert_eq!(
         lookup(&root, "dev").read(0, &mut buffer).err(),
-        Some(KernelError::Abi(Errno::EISDIR))
+        Some(KernelError::IsADirectory)
     );
 }
 
@@ -819,57 +836,57 @@ fn mutations_fail_with_erofs() {
     let block = lookup(&root, "class/block");
     assert_eq!(
         root.create("new", Mode::new(0o644)).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         class.mkdir("new", Mode::new(0o755)).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         block.unlink("vda").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         block.rmdir("vda").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     let dev = lookup(&root, "devices/virtual/block/vda/dev");
     assert_eq!(
         dev.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
-    assert_eq!(dev.truncate(0).err(), Some(KernelError::Abi(Errno::EROFS)));
+    assert_eq!(dev.truncate(0).err(), Some(KernelError::ReadOnlyFilesystem));
     let subsystem = lookup(&root, "devices/virtual/tty/ttyS0/subsystem");
     assert_eq!(
         subsystem.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         subsystem.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     let net_uevent = lookup(&root, "devices/virtual/net/eth0/uevent");
     assert_eq!(
         net_uevent.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EINVAL))
+        Some(KernelError::InvalidArgument)
     );
     let class_link = lookup(&root, "class/tty/ttyS0");
     assert_eq!(
         class_link.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         class_link.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     let dev_link = lookup(&root, "dev/char/4:64");
     assert_eq!(
         dev_link.write(0, b"x").err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(
         dev_link.truncate(0).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }
 
@@ -1022,6 +1039,6 @@ fn vfs_writes_uevent_on_a_read_write_mount() {
         vfs_ro
             .open("/sys/devices/virtual/tty/ttyS0/uevent", OpenFlags::WRONLY)
             .err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 }

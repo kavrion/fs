@@ -2,8 +2,7 @@
 
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::KernelError;
 
 use super::*;
@@ -190,7 +189,7 @@ fn read_only_memory_files_fail_with_erofs_and_oom_group_validates() {
     ] {
         assert_eq!(
             write_text(&root.lookup(name).unwrap(), "1").err(),
-            Some(KernelError::Abi(Errno::EROFS)),
+            Some(KernelError::ReadOnlyFilesystem),
             "{name}"
         );
     }

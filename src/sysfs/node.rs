@@ -11,7 +11,9 @@
 //! libudev canonicalizes enumeration and uevent paths identically. DRM
 //! devices add a synthetic `device/` parent directory (virtio-pci) and
 //! `/sys/bus/virtio` so libdrm's `drmGetDevice2()` can classify the bus and
-//! parse its device identifiers. `uevent` attributes accept synthetic action
+//! parse its device identifiers; `device/drm` lists the DRM minors of that
+//! parent (as on Linux) so libdrm's `drmGetRenderDeviceNameFromFd()` finds the
+//! render node. `uevent` attributes accept synthetic action
 //! writes; the rest of the tree is read-only.
 
 use alloc::format;
@@ -19,8 +21,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 
 use crate::vfs::{DirEntry, FileType, Inode, InodeRef, S_IFDIR};
@@ -107,6 +108,8 @@ const INPUT_PARENT_UEVENT_INO: u64 = 10001;
 const DRM_PARENT_INO_BASE: u64 = 24576;
 /// Inode gap between the DRM parent directories.
 const DRM_PARENT_INO_STRIDE: u64 = 64;
+/// First inode of the DRM minor links published inside `device/drm`.
+const DRM_PARENT_LINK_INO_OFFSET: u64 = 9;
 /// First inode of the `/sys/dev/{char,block}` symlinks.
 ///
 /// The class link range starts at 2048, so 4096 keeps both link families
@@ -193,6 +196,11 @@ enum Node {
     },
     ParentDrm {
         slot: usize,
+    },
+    ParentDrmLink {
+        parent_slot: usize,
+        slot: usize,
+        device: Device,
     },
     InputParentSubsystem,
     InputParentUevent,
@@ -291,6 +299,9 @@ impl Node {
             Self::ParentDevice { slot } => drm_parent_ino(*slot),
             Self::ParentAttr { slot, attr } => drm_parent_ino(*slot) + 1 + attr.index(),
             Self::ParentDrm { slot } => drm_parent_ino(*slot) + 8,
+            Self::ParentDrmLink {
+                parent_slot, slot, ..
+            } => drm_parent_ino(*parent_slot) + DRM_PARENT_LINK_INO_OFFSET + *slot as u64,
             Self::InputParentSubsystem => INPUT_PARENT_SUBSYSTEM_INO,
             Self::InputParentUevent => INPUT_PARENT_UEVENT_INO,
             Self::Firmware => FIRMWARE_INO,
@@ -314,7 +325,8 @@ impl Node {
             Self::DevLink { .. }
             | Self::ClassLink { .. }
             | Self::BlockAlias { .. }
-            | Self::BlockPartLink { .. } => Mode::new(LINK_MODE),
+            | Self::BlockPartLink { .. }
+            | Self::ParentDrmLink { .. } => Mode::new(LINK_MODE),
             Self::Attr { attr, .. } => attr.mode(),
             Self::SubAttr { attr, .. } => attr.mode(),
             Self::ParentAttr { attr, .. } => attr.mode(),
@@ -329,7 +341,8 @@ impl Node {
             Self::DevLink { .. }
             | Self::ClassLink { .. }
             | Self::BlockAlias { .. }
-            | Self::BlockPartLink { .. } => FileType::Symlink,
+            | Self::BlockPartLink { .. }
+            | Self::ParentDrmLink { .. } => FileType::Symlink,
             Self::Attr { attr, .. } => attr.file_type(),
             Self::SubAttr { attr, .. } => attr.file_type(),
             Self::ParentAttr { attr, .. } => attr.file_type(),
@@ -346,6 +359,7 @@ impl Node {
             }
             Self::BlockAlias { device, .. } => block_alias_target(device).len() as u64,
             Self::BlockPartLink { part, .. } => block_part_target(part).len() as u64,
+            Self::ParentDrmLink { device, .. } => drm_parent_link_target(device).len() as u64,
             Self::Attr {
                 class,
                 device,
@@ -399,7 +413,7 @@ impl Node {
             Self::ClassDir(class) => Self::lookup_class_link(*class, name)?,
             Self::BlockDir => Self::lookup_block_alias(name)?,
             Self::BlockAlias { .. } | Self::BlockPartLink { .. } => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::DevicesVirtualClass(class) => {
                 if *class == Class::Input && name == "subsystem" {
@@ -452,7 +466,7 @@ impl Node {
                 "online" => Self::CpuFile(CpuFile::Cpu0Online),
                 _ => return Err(KernelError::NotFound),
             },
-            Self::CpuFile(_) => return Err(KernelError::Abi(Errno::ENOTDIR)),
+            Self::CpuFile(_) => return Err(KernelError::NotADirectory),
             Self::Device {
                 class,
                 slot,
@@ -517,15 +531,28 @@ impl Node {
                     Self::ParentAttr { slot: *slot, attr }
                 }
             }
-            Self::ParentDrm { .. } => return Err(KernelError::NotFound),
+            Self::ParentDrm { slot } => {
+                let devices = Class::Drm.devices();
+                let Some((target_slot, device)) = devices.iter().enumerate().find(|(_, device)| {
+                    device.name == name && matches!(device.kind, DeviceKind::Drm { .. })
+                }) else {
+                    return Err(KernelError::NotFound);
+                };
+                Self::ParentDrmLink {
+                    parent_slot: *slot,
+                    slot: target_slot,
+                    device: device.clone(),
+                }
+            }
+            Self::ParentDrmLink { .. } => return Err(KernelError::NotADirectory),
             Self::InputParentSubsystem | Self::InputParentUevent => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::Attr { .. }
             | Self::SubAttr { .. }
             | Self::ParentAttr { .. }
             | Self::ClassLink { .. } => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::Fs => match name {
                 "cgroup" => Self::FsCgroup,
@@ -539,7 +566,7 @@ impl Node {
             },
             Self::DevChar => Self::lookup_dev_link(Class::CHAR.as_slice(), name)?,
             Self::DevBlock => Self::lookup_dev_link(&[Class::Block], name)?,
-            Self::DevLink { .. } => return Err(KernelError::Abi(Errno::ENOTDIR)),
+            Self::DevLink { .. } => return Err(KernelError::NotADirectory),
         };
         Ok(Arc::new(SysNode::new(node)))
     }
@@ -720,7 +747,7 @@ impl Node {
                 ));
             }
             Self::CpuFile(_) => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::Fs => {
                 push_dots(&mut entries, self.ino(), ROOT_INO);
@@ -756,7 +783,7 @@ impl Node {
             | Self::ClassLink { .. }
             | Self::BlockAlias { .. }
             | Self::BlockPartLink { .. } => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::Device {
                 class,
@@ -818,12 +845,23 @@ impl Node {
             }
             Self::ParentDrm { slot } => {
                 push_dots(&mut entries, self.ino(), drm_parent_ino(*slot));
+                for (target_slot, device) in Class::Drm.devices().iter().enumerate() {
+                    if !matches!(device.kind, DeviceKind::Drm { .. }) {
+                        continue;
+                    }
+                    entries.push(entry(
+                        &device.name,
+                        drm_parent_ino(*slot) + DRM_PARENT_LINK_INO_OFFSET + target_slot as u64,
+                        FileType::Symlink,
+                    ));
+                }
             }
+            Self::ParentDrmLink { .. } => return Err(KernelError::NotADirectory),
             Self::InputParentSubsystem | Self::InputParentUevent => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             Self::Attr { .. } | Self::SubAttr { .. } | Self::ParentAttr { .. } => {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
         }
         Ok(entries)
@@ -842,6 +880,11 @@ impl Node {
             Self::BlockPartLink { part, .. } => {
                 Ok(copy_out(block_part_target(part).as_bytes(), offset, buffer))
             }
+            Self::ParentDrmLink { device, .. } => Ok(copy_out(
+                drm_parent_link_target(device).as_bytes(),
+                offset,
+                buffer,
+            )),
             Self::Attr {
                 class,
                 device,
@@ -861,7 +904,7 @@ impl Node {
             }
             Self::InputParentUevent => Ok(copy_out(INPUT_PARENT_UEVENT.as_bytes(), offset, buffer)),
             Self::CpuFile(file) => Ok(copy_out(file.content(), offset, buffer)),
-            _ => Err(KernelError::Abi(Errno::EISDIR)),
+            _ => Err(KernelError::IsADirectory),
         }
     }
 }
@@ -908,6 +951,11 @@ fn block_alias_target(device: &Device) -> String {
 
 fn block_part_target(part: &Device) -> String {
     format!("../{}", part.name)
+}
+
+/// Relative symlink from `device/drm/<minor>` to the canonical DRM device.
+fn drm_parent_link_target(device: &Device) -> String {
+    format!("../../../{}", device.name)
 }
 
 /// Synthetic parent input device shared by the evdev nodes.

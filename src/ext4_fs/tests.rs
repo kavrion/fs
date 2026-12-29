@@ -4,8 +4,8 @@ use crate::vfs::FileType;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use ext4_ro::{Error as Ext4Error, WriteError};
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 
 #[derive(Default)]
 struct ZeroDevice {
@@ -70,7 +70,7 @@ fn non_ext4_device_fails_mount_with_typed_error() {
 fn mount_mode_requires_a_writable_device_for_read_write() {
     assert_eq!(
         check_mount_mode(MountFlags::empty(), false),
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(check_mount_mode(MountFlags::RDONLY, false), Ok(()));
     assert_eq!(check_mount_mode(MountFlags::empty(), true), Ok(()));
@@ -82,12 +82,9 @@ fn ext4_errors_map_to_kernel_errors() {
     assert_eq!(map_error(Ext4Error::NotFound), KernelError::NotFound);
     assert_eq!(
         map_error(Ext4Error::NotADirectory),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
-    assert_eq!(
-        map_error(Ext4Error::NotAFile),
-        KernelError::Abi(Errno::EISDIR)
-    );
+    assert_eq!(map_error(Ext4Error::NotAFile), KernelError::IsADirectory);
     assert_eq!(
         map_error(Ext4Error::UnsupportedFeature),
         KernelError::NotSupported
@@ -100,7 +97,7 @@ fn ext4_errors_map_to_kernel_errors() {
 fn write_errors_map_to_precise_errnos() {
     assert_eq!(
         map_write_error(WriteError::NoSpace),
-        KernelError::Abi(Errno::ENOSPC)
+        KernelError::NoSpaceLeft
     );
     assert_eq!(
         map_write_error(WriteError::AlreadyExists),
@@ -108,23 +105,23 @@ fn write_errors_map_to_precise_errnos() {
     );
     assert_eq!(
         map_write_error(WriteError::FileTooLarge),
-        KernelError::Abi(Errno::EFBIG)
+        KernelError::FileTooLarge
     );
     assert_eq!(
         map_write_error(WriteError::NotEmpty),
-        KernelError::Abi(Errno::ENOTEMPTY)
+        KernelError::DirectoryNotEmpty
     );
     assert_eq!(
         map_write_error(WriteError::IsADirectory),
-        KernelError::Abi(Errno::EISDIR)
+        KernelError::IsADirectory
     );
     assert_eq!(
         map_write_error(WriteError::TooManyLinks),
-        KernelError::Abi(Errno::EMLINK)
+        KernelError::TooManyLinks
     );
     assert_eq!(
         map_write_error(WriteError::InvalidRename),
-        KernelError::Abi(Errno::EINVAL)
+        KernelError::InvalidArgument
     );
     assert_eq!(
         map_write_error(WriteError::Filesystem(Ext4Error::NotFound)),
@@ -448,7 +445,7 @@ fn metadata_setters_fail_with_erofs_on_read_only_devices() {
     assert!(!fs.is_writable());
     assert_eq!(
         fs.mount("", MountFlags::empty()).err(),
-        Some(KernelError::Abi(Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
 
     let root = fs.mount("", MountFlags::RDONLY).unwrap();
@@ -456,12 +453,12 @@ fn metadata_setters_fail_with_erofs_on_read_only_devices() {
     assert_eq!(child.mode(), Mode::new(0o100644));
     assert_eq!(
         child.set_mode(Mode::new(0o600)),
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     );
-    assert_eq!(child.set_owner(7, 8), Err(KernelError::Abi(Errno::EROFS)));
+    assert_eq!(child.set_owner(7, 8), Err(KernelError::ReadOnlyFilesystem));
     assert_eq!(
         child.set_times(Some(Timespec::new(1, 0)), Some(Timespec::new(2, 0))),
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     );
     assert_eq!(child.mode(), Mode::new(0o100644));
     assert_eq!(child.uid(), 1000);
@@ -799,12 +796,12 @@ fn ext4_xattrs_persist_through_the_adapter() {
     );
     assert_eq!(
         child.get_xattr("user.missing").err(),
-        Some(KernelError::Abi(kernel_abi::Errno::ENODATA))
+        Some(KernelError::NoData)
     );
     child.remove_xattr("user.note").unwrap();
     assert_eq!(
         child.get_xattr("user.note").err(),
-        Some(KernelError::Abi(kernel_abi::Errno::ENODATA))
+        Some(KernelError::NoData)
     );
 
     // A fresh mount of the same device observes the persisted xattrs.
@@ -819,7 +816,7 @@ fn ext4_xattrs_persist_through_the_adapter() {
     );
     assert_eq!(
         child.get_xattr("user.note").err(),
-        Some(KernelError::Abi(kernel_abi::Errno::ENODATA))
+        Some(KernelError::NoData)
     );
 }
 

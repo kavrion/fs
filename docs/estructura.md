@@ -8,7 +8,7 @@ entrar en el repo.
 
 ```text
 kernel-fs/
-├── Cargo.toml            # crate no_std; deps: kernel-abi, kernel-core, ext4-ro
+├── Cargo.toml            # crate no_std; deps: kavrion-abi (neutral), kernel-core, ext4-ro
 ├── README.md
 ├── LICENSE / NOTICE
 ├── rust-toolchain.toml
@@ -43,7 +43,7 @@ kernel-fs/
     ├── path.rs
     ├── mount.rs              # MountFlags, MountPoint, fachada
     ├── mount/
-    │   ├── attrs.rs          # MOUNT_ATTR_*, MountAttrUpdate
+    │   ├── attrs.rs          # atributos neutrales de montaje, MountAttrUpdate
     │   ├── namespace.rs      # MountNamespace, registry, initial, unshare, propagación
     │   ├── tree.rs           # DetachedMountTree, OpenTree
     │   └── tests.rs
@@ -150,7 +150,7 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `vfs/tests.rs` + `vfs/tests/{walk,permissions,mount_api}.rs` | 14 + 16 + 4 + 4 | Tests base del VFS, walk/resolución, permisos DAC y namespaces/atributos/árboles de montaje. | 45 tests. |
 | `path.rs` | 316 | Normalización léxica de paths con fast path para absolutos ya canónicos (`is_normalized_absolute`), join contra `cwd`, split padre/hijo y validación de nombres. | `normalize`, `resolve_at`, `split_parent`, `validate_name`, `is_normalized_absolute`, `MAX_PATH_LEN`, `MAX_NAME_LEN`, `MAX_SYMLINKS`, `MAX_DEPTH`. |
 | `mount.rs` | ~277 | Flags de montaje, `MountPoint` e identidad estable de cada montaje; fachada de `mount/`. | `MountFlags`, `MountPoint`, `MountPoint::id`, `bind_at`, `moved_to`, `set_flags`, `covers`, `path_covers`, `covering_mount`, `mount_id_for_path`; re-exports de `mount/`. |
-| `mount/attrs.rs` | ~283 | Traducción y validación de `MOUNT_ATTR_*` para `fsmount`/`mount_setattr`: atime, máscaras disjuntas, `IDMAP` y bits desconocidos rechazados, `NOSYMFOLLOW` aceptado e ignorado. | `MountAttrUpdate`, `validate_mount_attrs`, `flags_from_mount_attrs`, `apply_mount_attr_update`. |
+| `mount/attrs.rs` | ~283 | Traducción y validación de atributos neutrales de montaje (`kavrion_abi::mount`) para `fsmount`/`mount_setattr`: atime, máscaras disjuntas, `IDMAP` y bits desconocidos rechazados, `NOSYMFOLLOW` aceptado e ignorado. | `MountAttrUpdate`, `validate_mount_attrs`, `flags_from_mount_attrs`, `apply_mount_attr_update`. |
 | `mount/namespace.rs` | ~423 | `MountNamespace` clonable con tabla plana (último gana), `mount`/`mount_fs(_with_data)`, bind recursivo, remount, move, umount, detach, atributos recursivos y propagación validada no-op; registro del namespace inicial y `unshare`. | `MountNamespace`, `MountNamespaceRegistry`, `MountPropagation`, `initial_namespace`, `install_initial_namespace`, `set_initial_namespace`, `unshare_mount_namespace`. |
 | `mount/tree.rs` | ~169 | `open_tree`: referencia o `DetachedMountTree` aislado (raíz `/`), `clone_mount_tree` con `recursive`, `attach_mount_tree` con remapeo de paths e IDs nuevos. | `OpenTree`, `DetachedMountTree`. |
 | `mount/tests.rs` | 15 | Tests de `MountPoint`/flags, cobertura, IDs, bind/move, namespace clonado... | 15 tests. |
@@ -162,7 +162,7 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `tmpfs/options.rs` | 176 | Parseo de `mode=` (octal ≤ `0o7777`) y `size=` (dígitos + sufijo K/M/G binario, case-insensitive), ignorando opciones desconocidas, con `EINVAL` en valores inválidos; tests inline. | `TmpfsMountOptions`, `parse_mount_options`, `parse_octal_mode`, `parse_size`, `TMPFS_DEFAULT_ROOT_MODE`. |
 | `tmpfs/tests.rs` + `tmpfs/tests/{options,size}.rs` | 22 + 7 + 5 (+4 inline en options.rs y node.rs) | Tests base de tmpfs, opciones de montaje, contabilidad de tamaño (`with_mount_data`, `used_bytes`, `ENOSPC`, `EFBIG`, liberación al truncar/borrar/hard links), truncado disperso de 64 MiB sin materializar, `TmpFile` bajo demanda y timestamps con reloj avanzado (`wall_clock_timespec`, create/write/truncate/set_times y directorios). | 38 tests. |
 | `cpio_fs.rs` | 575 | Initramfs read-only indexado por prefijo: índice de `CpioEntrySpec`, inos deterministas, `cache_id` y `cache_sharable = true`. | `CpioFs::new(prefix, entries)`, `CpioFs::root`, `CpioEntrySpec`; `FileSystem`/`Inode` implementados. |
-| `procfs.rs` | ~1610 | procfs con backend dinámico y fallback estático; escritura validada en `oom_score_adj`, `loginuid`, nodos sintéticos de login y `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range` vía `ProcBackend`; `ostype`/`osrelease`/`version` e `/proc/version` desde `kernel_abi::identity`); `/proc/<pid>/status` incluye `CapInh`/`CapPrm`/`CapEff`/`CapBnd`/`CapAmb` en hex de 16 dígitos desde `ProcProcess`; `/proc/<pid>/ns/{mnt,uts}` visibles en `lookup`/`readdir` como symlinks mágicos resueltos por `kernel` en la resolución de paths y `access`. | `ProcFs`, `ProcBackend` (incluye `hostname`/`domainname`/`set_hostname`/`set_domainname`, `ping_group_range`/`set_ping_group_range` y `cgroup_for(pid)` con default al raíz), `ProcProcess` (con los cinco conjuntos de capabilities), `ProcFdInfo`, `set_backend`, `clear_backend`; uptime/meminfo/mounts/pid/self/fd/fdinfo/maps/ns, `loginuid`, `uid_map`, `limits`, `cgroup`. |
+| `procfs.rs` | ~1610 | procfs con backend dinámico y fallback estático; escritura validada en `oom_score_adj`, `loginuid`, nodos sintéticos de login y `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range` vía `ProcBackend`; `osrelease`/`version` e `/proc/version` desde `kavrion_abi::identity` y `ostype` configurable con `set_proc_ostype`/`proc_ostype`); `/proc/<pid>/status` incluye `CapInh`/`CapPrm`/`CapEff`/`CapBnd`/`CapAmb` en hex de 16 dígitos desde `ProcProcess`; `/proc/<pid>/ns/{mnt,uts}` visibles en `lookup`/`readdir` como symlinks mágicos resueltos por `kernel` en la resolución de paths y `access`. | `ProcFs`, `ProcBackend` (incluye `hostname`/`domainname`/`set_hostname`/`set_domainname`, `ping_group_range`/`set_ping_group_range` y `cgroup_for(pid)` con default al raíz), `ProcProcess` (con los cinco conjuntos de capabilities), `ProcFdInfo`, `set_proc_ostype`, `proc_ostype`, `set_backend`, `clear_backend`; uptime/meminfo/mounts/pid/self/fd/fdinfo/maps/ns, `loginuid`, `uid_map`, `limits`, `cgroup`. |
 | `procfs/sysctl.rs` | ~430 | Árbol `/proc/sys`: `kernel/{hostname,domainname,ostype,osrelease,version,cap_last_cap,random/boot_id}`, `fs/{file-max,nr_open}` y `net/ipv4/ping_group_range` (0644, `"low high\\n"` en `0..=0x7fffffff`, `low > high` permitido para deshabilitar); backends opcionales para UTS y rango ping con fallback estático en host tests. | `SysNode`, `SysFile`, `parse_ping_group_range`, `SYSCTL_INO_BASE`. |
 | `devfs/mod.rs` | 216 | Punto de entrada de devtmpfs: documentación, constantes, `DeviceMeta` atómico, callbacks de consola, `DevFs`/`FileSystem` y re-exports de los submódulos. | `DevFs`, `set_console_io`, `ConsoleWrite`, `ConsoleRead`, `reset_symlinks`; re-exporta la API de `nodes.rs` y `block.rs`. |
 | `devfs/nodes.rs` | 689 | Árbol fijo de once nodos de carácter y directorios estáticos (`pts`, `shm`), registro dinámico de caracteres, `lookup`/`readdir`, mutaciones de directorio (`symlink`/`unlink`/`rmdir`) y validación de colisiones. | `register_char_device`, `unregister_char_device`, `char_device`, `char_device_names`, `reset_char_devices`, `fixed_device_numbers`, `char_device_numbers`, `register_tpm_device`, `unregister_tpm_device`; nodos `null`, `zero`, `full`, `random`, `urandom`, `console`, `tty`, `tty0`, `ttyS0`, `tty1`, `ptmx`, `pts/`, `shm`, `tpm0`, `S_IFCHR`, `S_IFDIR` y `S_IFLNK`. |
@@ -183,7 +183,7 @@ cuando conviene separar un bloque de tests (`cgroup2` y `devfs`).
 | `ext4_fs/inode.rs` | 496 | `MountContext` compartido (estado, inodos, directorios, `fs_id` y `writable`) y `Ext4Inode`: implementa `Inode` sobre el parser usando las APIs por inodo de `ext4-ro` (`*_at`, `readlink_ino`, `for_each_entry_in`), `lookup` consulta la `DirCache` perezosa y resuelve solo el componente pedido, `readdir_cached` cachea el listado con streaming y lo instala bajo el lock del filesystem, `read` usa la instantánea del `InodeSlot`, `write`/`truncate` actualizan el slot y notifican el page cache, y `set_mode`/`set_owner`/`set_times`/`mknod`/xattrs persisten con `ext4-ro` actualizando el slot. | `Ext4Inode`, `MountContext` (privados); `Inode` implementado. |
 | `ext4_fs/inode_cache.rs` | 207 | Tabla por montaje de slots de inodo compartidos por handles vivos y entradas de `DirCache`: la tabla guarda `Weak<InodeSlot>`, los slots los poseen los handles y la caché de directorios, y `release` retira la entrada débil cuando se suelta el último handle; `InodeSlot::ino()` expone el número on-disk; tests (3). | `InodeCache`, `InodeSlot`, `new_cache`, `acquire`, `store`, `release`, `InodeSlot::ino` (privados del módulo). |
 | `ext4_fs/dir_cache.rs` | 482 | Caché de entradas de directorio por montaje, acotada a 16384 entradas con expulsión LRU por directorio: entradas `Ready`/`Pending`, snapshot `Arc<Vec<DirEntry>>` del listado (`listing`/`store_listing`), listados completos o parciales, distingue `DirLookup::Hit`/`Pending`/`Absent`, resolución perezosa al consultar, invalidación total del snapshot en mutaciones y no cachea directorios mayores que el presupuesto; tests (5). | `DirCache`, `DirLookup`, `DirSlot`, `DEFAULT_DIR_CACHE_ENTRIES` (privados del módulo). |
-| `ext4_fs/meta.rs` | 99 | Helpers puros para persistir metadatos: merge de modo conservando el tipo, conversion de `Timespec` a segundos ext4, conversion `dev_t` Linux <-> campo ext4 y mapeo de errores xattr (`ENODATA`/`EOPNOTSUPP`). Tests unitarios (3). | `merge_mode`, `timespec_seconds`, `ext4_device_field`, `map_xattr_error`, `map_xattr_write_error` (privados del módulo). |
+| `ext4_fs/meta.rs` | 99 | Helpers puros para persistir metadatos: merge de modo conservando el tipo, conversion de `Timespec` a segundos ext4, conversion `dev_t` Linux <-> campo ext4 y mapeo de errores xattr (`NoData`/`OperationNotSupported`). Tests unitarios (3). | `merge_mode`, `timespec_seconds`, `ext4_device_field`, `map_xattr_error`, `map_xattr_write_error` (privados del módulo). |
 | `ext4_fs/error.rs` | 56 | Traducción de `ext4_ro::Error`, `WriteError` y errores de bloque a `KernelError`. | `map_error`, `map_write_error`, `map_device_error` (privados del módulo). |
 | `ext4_fs/tests.rs` | 960 | Tests host del adaptador: dispositivo y caché, modos de montaje, mapeo de errores, metadatos persistentes, xattrs (incluido `security.capability`), `mknod`, `nlink`, `blocks`, `statfs`/`sync`, `shared_writable`, lecturas cacheadas y persistencia con `e2fsck -fn` sobre una imagen real. | 22 tests. |
 | `vfat/mod.rs` | 650 | `VFatFs`/`VFatState`: parseo de BPB FAT12/16/32, lectura/escritura de sectores, FAT espejo, cadenas de clusters, reserva/liberacion, FSInfo y `FileSystem` (`statfs`, `sync`). | `VFatFs`. |
@@ -265,7 +265,7 @@ el mapa solo detalla las dependencias estructurales.
    deben usar el mismo helper. Los tests de DAC están en `vfs/permissions.rs` y
    `vfs/tests/permissions.rs`.
 3. La tabla de montajes vive en `mount/namespace.rs`; `mount/attrs.rs` traduce
-   `MOUNT_ATTR_*` y `mount/tree.rs` implementa árboles detached. `Vfs` solo
+   los atributos neutrales de montaje y `mount/tree.rs` implementa árboles detached. `Vfs` solo
    delega y añade las variantes por credenciales. Al añadir una operación de
    montaje, impleméntala en `MountNamespace` y exponla en `Vfs`.
 4. No hay dentry cache en el VFS; ext4 tiene una caché de directorios por
@@ -402,7 +402,7 @@ el mapa solo detalla las dependencias estructurales.
 - **procfs**: añade la constante de contenido y la entrada a `ROOT_FILES` o
   `PROCESS_FILES` en `procfs.rs`. Si el contenido deja de ser estático, crea un
   `Inode` propio en vez de escribir en el `Tmpfs` privado.
-- **flags o tipos nuevos**: van a `kernel-abi`, no a este crate.
+- **flags o tipos nuevos**: van a `kavrion-abi` (neutral), no a este crate.
 
 ### Nuevo flag de montaje
 
@@ -424,25 +424,28 @@ se consumen en `kernel/src/vfs/`.
 
 | Módulo | Tests | Cubre |
 |---|---:|---|
-| `path` | 5 | Normalización, join, límites, split y nombres. |
-| `vfs` | 45 | Resolución, symlinks y chroot, montaje anidado, solo lectura, sobremontaje, bind de directorio/fichero y recursivo, `MS_REMOUNT`/`MS_MOVE`, umount normal y detach, identidad de caché y snapshots; walk con permisos y DAC (root/capabilities/sticky), `*_as`, namespaces clonados, atributos recursivos, árboles detached y opciones tmpfs en `mount_api`. |
-| `mount` | 19 | Flags y máscara mutable, cobertura de prefijos, IDs únicos, montajes anidados, bind/move y `path_covers`; `MOUNT_ATTR_*`/`MountAttrUpdate`/atime y rechazos. |
+| `path` | 6 | Normalización, join, límites, split y nombres. |
+| `vfs` | 47 | Resolución, symlinks y chroot, montaje anidado, solo lectura, sobremontaje, bind de directorio/fichero y recursivo, `MS_REMOUNT`/`MS_MOVE`, umount normal y detach, identidad de caché y snapshots; walk con permisos y DAC (root/capabilities/sticky), `*_as`, namespaces clonados, atributos recursivos, árboles detached y opciones tmpfs en `mount_api`. |
+| `mount` | 20 | Flags y máscara mutable, cobertura de prefijos, IDs únicos, montajes anidados, bind/move y `path_covers`; atributos neutrales de montaje/`MountAttrUpdate`/atime y rechazos. |
 | `block` | 8 | CRC32, lectura por sectores/bloques, `PartitionDevice`, escritura y límites. |
 | `partition` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores. |
-| `tmpfs` | 32 | Crear, leer, escribir, sparse, truncate, readdir, errores, `cache_id`, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs; opciones `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj; el contrato de symlink/hard link/rename se cubre desde el VFS del kernel. |
+| `tmpfs` | 38 | Crear, leer, escribir, sparse, truncate, readdir, errores, `cache_id`, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs; opciones `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj; el contrato de symlink/hard link/rename se cubre desde el VFS del kernel. |
 | `cpio_fs` | 8 | Índice por prefijo, inos deterministas, `cache_id` y `EROFS`. |
-| `procfs` | 24 | Backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `fdinfo`, `/proc/<pid>/ns/{mnt,uts}`, status con capabilities, nodos de login (`loginuid`, `uid_map`, `limits`), `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range`) y seguimiento VFS de `/proc/self/exe`. |
+| `procfs` | 29 | Backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `fdinfo`, `/proc/<pid>/ns/{mnt,uts}`, status con capabilities, nodos de login (`loginuid`, `uid_map`, `limits`), `proc_sys` (hostname/domainname y `net/ipv4/ping_group_range`) y seguimiento VFS de `/proc/self/exe`. |
 | `devfs` | 27 | Árbol de once nodos (incluido `tty0`), modos, null/zero/full, random, consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, validación de nombres y metadata mutable (`set_mode`/`set_owner`) en nodos fijos, dinámicos, bloque y directorios; 7 tests de symlinks (creación, payload, follow/nofollow y cadenas en el VFS, duplicados y colisiones, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0`. |
-| `devpts` | 4 | Montaje por VFS, `ptmx`/esclavos, deferencia a la capa PTY, metadata mutable de esclavos y mutaciones `EROFS`. |
+| `devpts` | 5 | Montaje por VFS, `ptmx`/esclavos, deferencia a la capa PTY, metadata mutable de esclavos y mutaciones `EROFS`. |
 | `char` | 2 | Tokens de mapping (retain/release por página) y validación de nombres. |
 | `ext4` | 7 | Magic, geometría, offsets, extents y `mount_ro`. |
-| `ext4_fs` | 43 | Adaptador de dispositivo y caché de bloques (7 tests en `block_cache`), inodo cacheado (3 tests en `inode_cache`), caché de directorios (5 tests en `dir_cache`), helpers de metadatos persistentes/`dev_t`/errores xattr (3 tests en `meta`), modos de montaje, mapeo de errores, imagen ext4 sintética con lookup real, metadatos/xattrs/`mknod` persistentes, aislamiento entre montajes, `EROFS`, dispositivo sin cambios, coherencia tras `write`/`truncate` y `e2fsck` sobre imagen real. |
+| `ext4_fs` | 44 | Adaptador de dispositivo y caché de bloques (7 tests en `block_cache`), inodo cacheado (3 tests en `inode_cache`), caché de directorios (5 tests en `dir_cache`), helpers de metadatos persistentes/`dev_t`/errores xattr (3 tests en `meta`), modos de montaje, mapeo de errores, imagen ext4 sintética con lookup real, metadatos/xattrs/`mknod` persistentes, aislamiento entre montajes, `EROFS`, dispositivo sin cambios, coherencia tras `write`/`truncate` y `e2fsck` sobre imagen real. |
 | `btrfs` | 7 | Magic, geometría, offsets y `mount_ro`. |
 | `ninep` | 22 | Handshake, `msize`, attach, walk, read/readdir, create/write/truncate, mkdir/mknod/symlink/readlink, hard link/rename, setattr, fsync, clunk en error, `Rlerror`, respuestas malformadas y versión no soportada. |
 | `overlay` | 39 | Lower RO, upper RW, whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links, rename de ficheros, rollback, merge, directorios, errores y `RDONLY`. |
-| `sysfs` | 39 | Clases tty/block/net/input/tpm/drm, catálogo dinámico de input (`event0..event7`, capacidades y `id/*`) y net (`ifindex`/`iflink`/`flags`/`mtu`/`operstate`/`carrier`/`speed`, etc.), hooks de registro y fallback, symlinks de clase y `/sys/dev/{char,block}`, escritura de `uevent` con validación, `EROFS`, inodos únicos, VFS y replay canónico de todos los tty. |
+| `sysfs` | 42 | Clases tty/block/net/input/tpm/drm, catálogo dinámico de input (`event0..event7`, capacidades y `id/*`) y net (`ifindex`/`iflink`/`flags`/`mtu`/`operstate`/`carrier`/`speed`, etc.), hooks de registro y fallback, symlinks de clase y `/sys/dev/{char,block}`, escritura de `uevent` con validación, `EROFS`, inodos únicos, VFS y replay canónico de todos los tty. |
 | `cgroup2` | 26 | Inventario de atributos, límites `memory.*`/`pids.*`/`cpu.*` por nodo, validación `max`/dígitos, `EINVAL`/`EROFS`, PIDs e hilos deduplicados, `populated` recursivo, eventos `Populated`/`Frozen`/`Removed` con hook fuera de lock y orden de `rmdir`, `pids.events` estable, `cpu.stat`/`cpu.max`/`cpu.weight`, `CgroupHandle` y `CpuStatHook`, hooks de proceso y montaje por VFS. |
-| **Total** | **370** | |
+| `vfat` | 6 | FAT12/FAT16/FAT32 read-write, LFN, nombres 8.3, directorios, FAT espejo, FSInfo, flush y `statfs`. |
+| `iso9660` | 4 | Lector ISO9660 (Rock Ridge/Joliet) para el live Kavrion. |
+| `squashfs` | 6 | Lector SquashFS (gzip/LZ4) para el live Kavrion. |
+| **Total** | **406** | |
 
 Comandos:
 
@@ -455,7 +458,7 @@ cargo check -p kernel-fs --offline
 
 - `unsafe`: el crate declara `#![forbid(unsafe_code)]`. Las copias de
   usuario/kernel, page faults y MMIO pertenecen a `kernel-core`/`arch`.
-- Crates externos: solo `kernel-abi`, `kernel-core` y la librería local
+- Crates externos: solo `kavrion-abi`, `kernel-core` y la librería local
   `ext4-ro` (path) como dependencias; ningún crate de crates.io.
 - `std` fuera de tests; el crate es `no_std` + `alloc`.
 - `unwrap`/`expect`/`todo!`/`unimplemented!` fuera de tests; usa
@@ -463,15 +466,25 @@ cargo check -p kernel-fs --offline
 - Lógica de syscalls, tabla de procesos, scheduler, credenciales o composición
   del kernel: eso vive en `kernel`.
 - I/O de hardware, interrupciones, DMA o port I/O directo.
-- Definiciones ABI de userspace (errno, flags, structs): viven en `kernel-abi`.
-  Aquí se consumen, no se duplican.
+- Definiciones neutrales (errores, flags, tipos): viven en `kavrion-abi`
+  (`kavrion_abi`), sin ABI Linux. Aquí se consumen, no se duplican.
 - Política de montaje de userspace (`MS_*`): `MountFlags` es interno.
 
 ## 7. Límites de dependencia
 
 ```text
-kernel-fs -> kernel-abi, kernel-core
+kernel-fs -> kavrion-abi, kernel-core
 ```
+
+### Nota ABI neutral
+
+`kernel-fs` consume `kavrion-abi` (`kavrion_abi`), el contrato neutral sin ABI
+Linux. Los errores son variantes semánticas de `KernelError` (`KvError`), sin
+envoltorios de ABI Linux; los tipos de tiempo y credenciales son
+`Timespec`/`PeerCredentials`; y los atributos de montaje usan las constantes
+neutrales de `kavrion_abi::mount`. La vista `/proc/sys/kernel/ostype` se
+configura con `ProcFs::set_proc_ostype`/`proc_ostype` (default
+`kavrion_abi::identity::PRODUCT`/`Kavrion`; el perfil compat fija `Linux`).
 
 - Prohibido depender de `kernel`, `kernel-drivers`, `kernel-net`, `kernel-gfx`,
   `kernel-user` o `kernel-tools`.

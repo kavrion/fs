@@ -10,7 +10,7 @@
 //! driver used before Block 5, which keeps early boot and host tests working.
 //! The tree is read-only except for the validated control files:
 //! `oom_score_adj`, `loginuid` (write and zero truncate) and the synthetic
-//! login metadata (`uid_map`, `limits`). Other mutations return `EROFS`.
+//! login metadata (`uid_map`, `limits`). Other mutations return `ReadOnlyFilesystem`.
 //!
 //! The backend is copied out of its lock before any method runs, so callbacks
 //! may take process, VMA, frame or VFS locks without inverting the procfs
@@ -21,8 +21,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -42,7 +41,7 @@ const FILE_MODE: u32 = S_IFREG | 0o444;
 const LINK_MODE: u32 = S_IFLNK | 0o777;
 
 /// Fixed `version` fallback contents.
-const VERSION: &[u8] = kernel_abi::identity::VERSION_LINE.as_bytes();
+const VERSION: &[u8] = kavrion_abi::identity::VERSION_LINE.as_bytes();
 /// Fixed `cmdline` fallback contents.
 const CMDLINE: &[u8] = b"init\n";
 /// Fixed `filesystems` contents.
@@ -497,16 +496,16 @@ impl Inode for ProcNode {
         self.node.readdir()
     }
     fn create(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
     fn mkdir(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
     fn unlink(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
     fn rmdir(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
         self.node.read(offset, buf)
@@ -524,7 +523,7 @@ impl Inode for ProcNode {
                     clear_loginuid(pid.fallback());
                     return Ok(());
                 }
-                Err(KernelError::Abi(Errno::EROFS))
+                Err(KernelError::ReadOnlyFilesystem)
             }
             Node::TaskFile {
                 tid,
@@ -535,7 +534,7 @@ impl Inode for ProcNode {
                     clear_loginuid(tid);
                     return Ok(());
                 }
-                Err(KernelError::Abi(Errno::EROFS))
+                Err(KernelError::ReadOnlyFilesystem)
             }
             // Shell redirection (`echo value > /proc/sys/...`) and `sysctl -w`
             // open with `O_TRUNC`; proc control files accept a zero truncate
@@ -549,7 +548,7 @@ impl Inode for ProcNode {
                 file: ProcessFile::OomScoreAdj | ProcessFile::Comm,
                 ..
             } if size == 0 => Ok(()),
-            _ => Err(KernelError::Abi(Errno::EROFS)),
+            _ => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 }

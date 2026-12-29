@@ -5,7 +5,7 @@ use super::*;
 #[cfg(test)]
 mod fdinfo_tests {
     use super::*;
-    use kernel_abi::flags::OpenFlags;
+    use kavrion_abi::flags::OpenFlags;
 
     struct Mock;
 
@@ -194,7 +194,7 @@ mod login_node_tests {
         assert_eq!(content, b"         0          0 4294967295\n");
         assert_eq!(
             node.write(0, b"x").unwrap_err(),
-            KernelError::Abi(Errno::EROFS)
+            KernelError::ReadOnlyFilesystem
         );
     }
 
@@ -234,7 +234,10 @@ mod login_node_tests {
         );
         assert_eq!(node.write(0, b"-1"), Ok(2));
         assert_eq!(read_all(node), b"4294967295");
-        assert_eq!(inode(node).truncate(1), Err(KernelError::Abi(Errno::EROFS)));
+        assert_eq!(
+            inode(node).truncate(1),
+            Err(KernelError::ReadOnlyFilesystem)
+        );
     }
 
     #[test]
@@ -242,12 +245,12 @@ mod login_node_tests {
         let node = process_node(9020, ProcessFile::UidMap);
         assert_eq!(
             inode(node).truncate(0).unwrap_err(),
-            KernelError::Abi(Errno::EROFS)
+            KernelError::ReadOnlyFilesystem
         );
         let version = Node::StaticFile(StaticFile::Version);
         assert_eq!(
             version.write(0, b"x").unwrap_err(),
-            KernelError::Abi(Errno::EROFS)
+            KernelError::ReadOnlyFilesystem
         );
     }
 }

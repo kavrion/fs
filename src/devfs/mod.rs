@@ -7,10 +7,10 @@
 //! |---|---|---|
 //! | `null` | EOF (`0`) | discards, returns `len` |
 //! | `zero` | fills with zeros | discards, returns `len` |
-//! | `full` | fills with zeros | `ENOSPC` |
+//! | `full` | fills with zeros | `NoSpaceLeft` |
 //! | `random`, `urandom` | kernel CSPRNG bytes | discards, returns `len` |
 //! | `console`, `tty`, `ttyS0`, `tty0`, `tty1` | console callback | console callback |
-//! | `ptmx` | `ENXIO` (opened through the descriptor layer) | `ENXIO` |
+//! | `ptmx` | `NoSuchDeviceOrAddress` (opened through the descriptor layer) | `NoSuchDeviceOrAddress` |
 //! | `pts/` | directory; slaves are resolved by the descriptor layer | - |
 //!
 //! The `ttyS0`, `tty0` and `tty1` aliases exist so systemd/getty can open the serial
@@ -23,7 +23,7 @@
 //! [`unregister_block_device`] lo retira. Los nombres no pueden colisionar con
 //! los nodos de caracteres fijos. Las lecturas de bloque deben estar alineadas
 //! a 512 bytes y se reenvían a [`crate::block::BlockDevice`]; las escrituras y
-//! el truncado fallan con `EROFS` (o `EOPNOTSUPP` si el registro es escribible).
+//! el truncado fallan con `ReadOnlyFilesystem` (o `OperationNotSupported` si el registro es escribible).
 //! Todavía no existe un modelo de eventos hotplug.
 //!
 //! Los dispositivos de caracteres dinámicos viven en
@@ -49,14 +49,14 @@
 //! The two random nodes are **not** a CSPRNG; they only provide non-repeating
 //! boot-time data. Console and tty delegate to function pointers installed by
 //! the kernel through [`set_console_io`]; without them both operations fail
-//! with `ENXIO`. Reads may block until the first byte because the kernel
+//! with `NoSuchDeviceOrAddress`. Reads may block until the first byte because the kernel
 //! callback wraps the polling UART read. `ptmx` and the dynamic `pts/N` opens
 //! are intercepted by the kernel before the VFS, so this driver only exposes
 //! their metadata.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -181,7 +181,7 @@ impl DeviceMeta {
 ///
 /// The kernel calls this once during VFS setup. A second call returns
 /// [`KernelError::AlreadyExists`]; the caller may log the failure and keep
-/// booting, since the nodes then answer `ENXIO`.
+/// booting, since the nodes then answer `NoSuchDeviceOrAddress`.
 pub fn set_console_io(write: ConsoleWrite, read: ConsoleRead) -> KernelResult<()> {
     let mut slot = CONSOLE_IO.lock();
     if slot.is_some() {

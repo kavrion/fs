@@ -5,17 +5,16 @@
 //! `net.ipv4.ping_group_range`) route through the registered [`ProcBackend`];
 //! numeric knobs accept decimal writes and keep a bounded per-file override
 //! value; `kernel.core_pattern` keeps a small string buffer. Read-only files
-//! still reject writes and truncation with `EROFS`.
+//! still reject writes and truncation with `ReadOnlyFilesystem`.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 
 use crate::vfs::{DirEntry, FileType, S_IFDIR, S_IFREG};
 
@@ -74,6 +73,30 @@ static CORE_PATTERN: SpinLock<NameBuffer<CORE_PATTERN_MAX>> =
     SpinLock::new(NameBuffer::new(b"core"));
 /// Per-boot random identifier exposed at `/proc/sys/kernel/random/boot_id`.
 static BOOT_ID: SpinLock<Option<String>> = SpinLock::new(None);
+/// Configured system name exposed at `/proc/sys/kernel/ostype`.
+static PROC_OSTYPE: SpinLock<&'static str> = SpinLock::new(kavrion_abi::identity::PRODUCT);
+
+/// Configure the system name reported at `/proc/sys/kernel/ostype`.
+pub fn set_proc_ostype(name: &'static str) {
+    *PROC_OSTYPE.lock() = name;
+}
+
+/// Current system name reported at `/proc/sys/kernel/ostype`.
+pub fn proc_ostype() -> &'static str {
+    *PROC_OSTYPE.lock()
+}
+
+impl super::ProcFs {
+    /// Configure the system name reported at `/proc/sys/kernel/ostype`.
+    pub fn set_proc_ostype(name: &'static str) {
+        set_proc_ostype(name);
+    }
+
+    /// Current system name reported at `/proc/sys/kernel/ostype`.
+    pub fn proc_ostype() -> &'static str {
+        proc_ostype()
+    }
+}
 
 /// Return the boot UUID, generating and caching it on first use.
 fn boot_id_text() -> String {
@@ -114,6 +137,7 @@ enum FileKind {
     Hostname,
     Domainname,
     Static(&'static str),
+    Ostype,
     CapLastCap,
     BootId,
     PingGroupRange,
@@ -153,22 +177,17 @@ static FILES: &[FileDef] = &[
     // /proc/sys/kernel
     file("kernel", "hostname", FileKind::Hostname, true),
     file("kernel", "domainname", FileKind::Domainname, true),
-    file(
-        "kernel",
-        "ostype",
-        FileKind::Static(kernel_abi::identity::SYSNAME),
-        false,
-    ),
+    file("kernel", "ostype", FileKind::Ostype, false),
     file(
         "kernel",
         "osrelease",
-        FileKind::Static(kernel_abi::identity::OS_RELEASE),
+        FileKind::Static(kavrion_abi::identity::OS_RELEASE),
         false,
     ),
     file(
         "kernel",
         "version",
-        FileKind::Static(kernel_abi::identity::VERSION_SYSCTL),
+        FileKind::Static(kavrion_abi::identity::VERSION_SYSCTL),
         false,
     ),
     file("kernel", "cap_last_cap", FileKind::CapLastCap, false),
@@ -412,7 +431,7 @@ impl SysNode {
                 data.push(b'\n');
                 return Some(data);
             }
-            FileKind::CapLastCap => format!("{}\n", kernel_abi::caps::CAP_LAST_CAP).into_bytes(),
+            FileKind::CapLastCap => format!("{}\n", kavrion_abi::caps::LAST_CAP).into_bytes(),
             FileKind::BootId => format!("{}\n", boot_id_text()).into_bytes(),
             FileKind::PingGroupRange => {
                 let (low, high) = super::backend()
@@ -433,12 +452,13 @@ impl SysNode {
                 data
             }
             FileKind::Static(text) => format!("{text}\n").into_bytes(),
+            FileKind::Ostype => format!("{}\n", proc_ostype()).into_bytes(),
         };
         Some(value)
     }
 
     pub(super) fn read(self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
-        let data = self.content().ok_or(KernelError::Abi(Errno::EISDIR))?;
+        let data = self.content().ok_or(KernelError::IsADirectory)?;
         Ok(copy_out(&data, offset, buf))
     }
 
@@ -448,12 +468,12 @@ impl SysNode {
 
     pub(super) fn write(self, data: &[u8]) -> KernelResult<usize> {
         let Self::File(index) = self else {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         };
         let slot = usize::from(index);
         let def = &FILES[slot];
         if !def.writable {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         match def.kind {
             FileKind::Hostname | FileKind::Domainname => {
@@ -520,8 +540,8 @@ impl SysNode {
                 CORE_PATTERN.lock().set(text.as_bytes());
                 Ok(data.len())
             }
-            FileKind::CapLastCap | FileKind::BootId | FileKind::Static(_) => {
-                Err(KernelError::Abi(Errno::EROFS))
+            FileKind::CapLastCap | FileKind::BootId | FileKind::Ostype | FileKind::Static(_) => {
+                Err(KernelError::ReadOnlyFilesystem)
             }
         }
     }
@@ -554,7 +574,7 @@ impl SysNode {
         let parent = match self {
             Self::Root => "",
             Self::Dir(index) => Self::dir_path(usize::from(index)),
-            Self::File(_) => return Err(KernelError::Abi(Errno::ENOTDIR)),
+            Self::File(_) => return Err(KernelError::NotADirectory),
         };
         let mut children: Vec<(&'static str, SysNode)> = Vec::new();
         for (index, path) in DIRS.iter().enumerate() {

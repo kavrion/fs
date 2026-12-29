@@ -132,7 +132,7 @@ impl Node {
             | Self::NsMnt(_)
             | Self::NsUts(_)
             | Self::TaskFile { .. }
-            | Self::NetFile(_) => Err(KernelError::Abi(Errno::ENOTDIR)),
+            | Self::NetFile(_) => Err(KernelError::NotADirectory),
         }
     }
     pub(super) fn readdir(self) -> KernelResult<Vec<DirEntry>> {
@@ -156,7 +156,7 @@ impl Node {
             | Self::NsMnt(_)
             | Self::NsUts(_)
             | Self::TaskFile { .. }
-            | Self::NetFile(_) => Err(KernelError::Abi(Errno::ENOTDIR)),
+            | Self::NetFile(_) => Err(KernelError::NotADirectory),
         }
     }
     pub(super) fn read(self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
@@ -169,11 +169,11 @@ impl Node {
             } => {
                 let resolved = pid.resolve().ok_or(KernelError::NotFound)?;
                 let Some(backend) = backend() else {
-                    return Err(KernelError::Abi(Errno::EIO));
+                    return Err(KernelError::Io);
                 };
                 return backend
                     .read_memory(resolved, offset, buf)
-                    .unwrap_or(Err(KernelError::Abi(Errno::EIO)));
+                    .unwrap_or(Err(KernelError::Io));
             }
             Self::TaskFile {
                 tid,
@@ -181,11 +181,11 @@ impl Node {
                 ..
             } => {
                 let Some(backend) = backend() else {
-                    return Err(KernelError::Abi(Errno::EIO));
+                    return Err(KernelError::Io);
                 };
                 return backend
                     .read_memory(tid, offset, buf)
-                    .unwrap_or(Err(KernelError::Abi(Errno::EIO)));
+                    .unwrap_or(Err(KernelError::Io));
             }
             Self::NetFile(file) => {
                 let data = net_content(file);
@@ -210,7 +210,7 @@ impl Node {
             Self::RootLink(pid) => link_content(pid, "root").ok_or(KernelError::NotFound)?,
             Self::CwdLink(pid) => link_content(pid, "cwd").ok_or(KernelError::NotFound)?,
             Self::NsMnt(_) | Self::NsUts(_) => {
-                return Err(KernelError::Abi(Errno::EINVAL));
+                return Err(KernelError::InvalidArgument);
             }
             Self::Root
             | Self::Sys(_)
@@ -222,7 +222,7 @@ impl Node {
             | Self::Task(_, _)
             | Self::NetDir
             | Self::NetFile(_) => {
-                return Err(KernelError::Abi(Errno::EISDIR));
+                return Err(KernelError::IsADirectory);
             }
         };
         Ok(copy_out(&data, offset, buf))
@@ -281,7 +281,7 @@ impl Node {
                 write_comm(tid, data)?;
                 Ok(data.len())
             }
-            _ => Err(KernelError::Abi(Errno::EROFS)),
+            _ => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 }

@@ -4,7 +4,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use super::hooks::{CgroupEventKind, CpuTimes, PendingEvent, pid_exists};
@@ -472,7 +471,7 @@ full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
             | Self::PidsCurrent
             | Self::PidsEvents
             | Self::PidsPeak
-            | Self::CpuStat => Err(KernelError::Abi(Errno::EROFS)),
+            | Self::CpuStat => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 }

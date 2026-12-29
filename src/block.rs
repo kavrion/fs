@@ -7,7 +7,7 @@
 //! Devices expose fixed-size logical blocks and are synchronous. Read support
 //! is mandatory. Write support is optional: [`BlockDevice::is_writable`]
 //! defaults to `false` and [`BlockDevice::write_blocks`] defaults to
-//! `EROFS`, so every existing read-only implementation keeps compiling and
+//! `ReadOnlyFilesystem`, so every existing read-only implementation keeps compiling and
 //! fails closed if a writable filesystem reaches it.
 //!
 //! This module also provides [`PartitionDevice`], a view that turns a byte
@@ -17,7 +17,6 @@
 use alloc::sync::Arc;
 use alloc::vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 /// Logical block size used by the supported devices (512-byte sectors).
@@ -49,10 +48,10 @@ pub trait BlockDevice: Send + Sync {
     /// Write whole blocks starting at block `first` from `buf`.
     ///
     /// `buf.len()` must be a non-zero multiple of [`Self::block_size`] and
-    /// the range must fit the device. The default returns `EROFS` so a
+    /// the range must fit the device. The default returns `ReadOnlyFilesystem` so a
     /// read-only driver can never be written through accidentally.
     fn write_blocks(&self, _first: u64, _buf: &[u8]) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     /// Flush previously written blocks to stable storage.
@@ -65,9 +64,9 @@ pub trait BlockDevice: Send + Sync {
     /// Handle a device-specific ioctl with the raw userspace argument.
     ///
     /// The kernel validates and copies the argument; filesystem drivers never
-    /// see raw pointers. Devices without ioctls return `ENOTTY`.
+    /// see raw pointers. Devices without ioctls return `NotATerminal`.
     fn ioctl(&self, _request: u32, _arg: u64) -> KernelResult<i64> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 }
 
@@ -78,7 +77,7 @@ pub trait BlockDevice: Send + Sync {
 /// a multiple of [`SECTOR_SIZE`] and the partition must be aligned to one
 /// underlying block; otherwise [`PartitionDevice::new`] returns
 /// [`KernelError::NotSupported`] or [`KernelError::InvalidArgument`]. Reads
-/// and writes are translated to the parent device; writes fail with `EROFS`
+/// and writes are translated to the parent device; writes fail with `ReadOnlyFilesystem`
 /// when the parent is read-only.
 pub struct PartitionDevice {
     device: Arc<dyn BlockDevice>,
@@ -250,7 +249,7 @@ pub(crate) fn write_sectors(
         return Err(KernelError::InvalidArgument);
     }
     if !device.is_writable() {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     let block_size = device.block_size();
     if block_size < BLOCK_SIZE || !block_size.is_multiple_of(BLOCK_SIZE) {
@@ -389,7 +388,6 @@ pub(crate) mod test_support {
 mod tests {
     use alloc::sync::Arc;
 
-    use kernel_abi::Errno;
     use kernel_core::KernelError;
 
     use super::test_support::VecBlockDevice;
@@ -451,7 +449,7 @@ mod tests {
         assert_eq!(device.flush(), Ok(()));
         assert_eq!(
             device.write_blocks(0, &[0u8; 512]),
-            Err(KernelError::Abi(Errno::EROFS))
+            Err(KernelError::ReadOnlyFilesystem)
         );
     }
 

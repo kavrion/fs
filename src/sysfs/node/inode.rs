@@ -44,19 +44,19 @@ impl Inode for SysNode {
     }
 
     fn create(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn mkdir(&self, _name: &str, _mode: Mode) -> KernelResult<InodeRef> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn unlink(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn rmdir(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
@@ -71,7 +71,7 @@ impl Inode for SysNode {
             ..
         } = &self.node
         else {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         };
         let parsed = uevent::parse(data)?;
         let devpath = format!("/devices/virtual/{}/{}", class.name(), device.name.as_str());
@@ -100,7 +100,7 @@ impl Inode for SysNode {
                 attr: Attribute::Uevent,
                 ..
             } => Ok(()),
-            _ => Err(KernelError::Abi(Errno::EROFS)),
+            _ => Err(KernelError::ReadOnlyFilesystem),
         }
     }
 }

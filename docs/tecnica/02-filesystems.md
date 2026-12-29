@@ -164,10 +164,12 @@ dinámicos consultan el backend en `read`/`readdir`/`lookup`, mientras que
 `/proc/sys/kernel/{hostname,domainname}` y
 `/proc/sys/net/ipv4/ping_group_range` conservan el fallback estático
 (`kavrion`/`(none)` y `0 2147483647`). `/proc/version` usa
-`kernel_abi::identity::VERSION_LINE` (`Kavrion version 0.1.0-kavrion (Kavrion) #1
-Kavrion 0.1.0`) y `/proc/sys/kernel/{ostype,osrelease,version}` usan las
-constantes de identidad (`SYSNAME="Linux"`, `OS_RELEASE="0.1.0-kavrion"`,
-`VERSION_SYSCTL="#1 Kavrion 0.1.0"`).
+`kavrion_abi::identity::VERSION_LINE` (`Kavrion version 0.1.0-kavrion (Kavrion) #1
+Kavrion 0.1.0`); `/proc/sys/kernel/{osrelease,version}` usan las constantes de
+identidad (`OS_RELEASE="0.1.0-kavrion"`, `VERSION_SYSCTL="#1 Kavrion 0.1.0"`) y
+`/proc/sys/kernel/ostype` usa `ProcFs::proc_ostype()` (configurable con
+`set_proc_ostype`), con default `kavrion_abi::identity::PRODUCT` (`Kavrion`);
+el perfil compat lo fija a `abi_linux::identity::SYSNAME` (`Linux`).
 
 Archivos soportados: `uptime`, `meminfo`, `version`, `cmdline`, `filesystems`,
 `mounts`, `/proc/<pid>/{stat,status,cmdline,maps,exe,fd,fd/N,fdinfo,fdinfo/N,
@@ -643,7 +645,7 @@ ext4.
 ### 5.3 vfat/FAT (`vfat/`)
 
 `VFatFs` monta FAT12, FAT16 y FAT32 sobre cualquier `BlockDevice` de 512
-bytes por sector (`repos/kernel-fs/src/vfat/{mod,dir,name,inode}.rs`):
+bytes por sector (`repos/fs/src/vfat/{mod,dir,name,inode}.rs`):
 
 - **Geometria**: lee el BPB (sectores por cluster, FATs, directorio raiz fijo
   o cluster raiz FAT32, FSInfo) y deduce el ancho FAT por numero de clusters
@@ -758,8 +760,10 @@ falla con `ENOENT` (o actúa sobre el nombre nuevo si el servidor lo reutiliza).
 No hay dentry cache, así que un `lookup` nuevo resuelve el nombre actual. Esta
 semántica es la documentada en `ninep.rs` y la que asume el VFS.
 
-Los errores `Rlerror` se decodifican como errno y se envuelven con
-`KernelError::Abi`; un código desconocido se convierte en `Io`. Cualquier
+Los errores `Rlerror` se traducen en el límite del protocolo 9P2000.L desde sus
+códigos numéricos de wire a variantes semánticas neutrales de `KernelError`
+(`NotFound`, `PermissionDenied`, ...); un código desconocido se convierte en
+`Io`. Cualquier
 respuesta malformada (longitud, tipo, `qid`, `dirent` con nombre inválido,
 offset que no avanza) devuelve `Corrupted`. La ruta se valida con
 `MAX_PATH_LEN`/`MAX_DEPTH` y no se sigue ningún symlink: el path walk es

@@ -4,9 +4,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -127,7 +126,7 @@ impl VFatInode {
         if self.ctx.writable {
             Ok(())
         } else {
-            Err(KernelError::Abi(Errno::EROFS))
+            Err(KernelError::ReadOnlyFilesystem)
         }
     }
 
@@ -229,7 +228,7 @@ impl Inode for VFatInode {
     fn lookup(&self, name: &str) -> KernelResult<InodeRef> {
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(name)?;
         let dir_cluster = self.dir_cluster(&meta);
@@ -248,7 +247,7 @@ impl Inode for VFatInode {
     fn readdir(&self) -> KernelResult<Vec<DirEntry>> {
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let dir_cluster = self.dir_cluster(&meta);
         let state = self.ctx.state.lock();
@@ -292,7 +291,7 @@ impl Inode for VFatInode {
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
         let meta = self.snapshot();
         if meta.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         let size = u64::from(meta.size);
         if buf.is_empty() || offset >= size {
@@ -312,7 +311,7 @@ impl Inode for VFatInode {
         while done < buf.len() {
             let position = offset
                 .checked_add(done as u64)
-                .ok_or(KernelError::Abi(Errno::EOVERFLOW))?;
+                .ok_or(KernelError::Overflow)?;
             if position >= size {
                 break;
             }
@@ -341,16 +340,16 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let mut meta = self.snapshot();
         if meta.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         if data.is_empty() {
             return Ok(0);
         }
         let end = offset
             .checked_add(data.len() as u64)
-            .ok_or(KernelError::Abi(Errno::EFBIG))?;
+            .ok_or(KernelError::FileTooLarge)?;
         if end > u64::from(u32::MAX) {
-            return Err(KernelError::Abi(Errno::EFBIG));
+            return Err(KernelError::FileTooLarge);
         }
         let now = now_seconds();
         let mut state = self.ctx.state.lock();
@@ -360,7 +359,7 @@ impl Inode for VFatInode {
             return Err(KernelError::Corrupted);
         }
         let needed = end.div_ceil(cluster_bytes);
-        let needed = usize::try_from(needed).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+        let needed = usize::try_from(needed).map_err(|_| KernelError::FileTooLarge)?;
         let mut chain = state.cluster_chain(meta.first_cluster)?;
         while chain.len() < needed {
             let new_cluster = state.allocate_cluster()?;
@@ -397,7 +396,7 @@ impl Inode for VFatInode {
         while done < data.len() {
             let position = offset
                 .checked_add(done as u64)
-                .ok_or(KernelError::Abi(Errno::EFBIG))?;
+                .ok_or(KernelError::FileTooLarge)?;
             let cluster_index =
                 usize::try_from(position / cluster_bytes).map_err(|_| KernelError::Corrupted)?;
             let within = position % cluster_bytes;
@@ -414,7 +413,7 @@ impl Inode for VFatInode {
             done += take;
         }
         if end > u64::from(meta.size) {
-            meta.size = u32::try_from(end).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+            meta.size = u32::try_from(end).map_err(|_| KernelError::FileTooLarge)?;
         }
         meta.attr |= ATTR_ARCHIVE;
         meta.times.mtime = now;
@@ -439,10 +438,10 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let mut meta = self.snapshot();
         if meta.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         if size > u64::from(u32::MAX) {
-            return Err(KernelError::Abi(Errno::EFBIG));
+            return Err(KernelError::FileTooLarge);
         }
         let now = now_seconds();
         let mut state = self.ctx.state.lock();
@@ -460,8 +459,8 @@ impl Inode for VFatInode {
             *self.meta.lock() = meta;
             return Ok(());
         }
-        let needed = usize::try_from(size.div_ceil(cluster_bytes))
-            .map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+        let needed =
+            usize::try_from(size.div_ceil(cluster_bytes)).map_err(|_| KernelError::FileTooLarge)?;
         let mut chain = state.cluster_chain(meta.first_cluster)?;
         if size < old_size {
             if needed == 0 {
@@ -516,7 +515,7 @@ impl Inode for VFatInode {
                 state.write_bytes(absolute, &zeros)?;
             }
         }
-        meta.size = u32::try_from(size).map_err(|_| KernelError::Abi(Errno::EFBIG))?;
+        meta.size = u32::try_from(size).map_err(|_| KernelError::FileTooLarge)?;
         meta.times.mtime = now;
         meta.times.ctime = now;
         self.update_disk_entry(
@@ -536,7 +535,7 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(name)?;
         let dir_cluster = self.dir_cluster(&meta);
@@ -564,7 +563,7 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(name)?;
         let dir_cluster = self.dir_cluster(&meta);
@@ -620,7 +619,7 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(name)?;
         let dir_cluster = self.dir_cluster(&meta);
@@ -628,7 +627,7 @@ impl Inode for VFatInode {
         let view = read_dir_view(&state, dir_cluster)?;
         let entry = find_entry(&state, &view, name)?.ok_or(KernelError::NotFound)?;
         if entry.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         mark_deleted(&mut state, &view, &entry)?;
         if entry.first_cluster != 0 {
@@ -642,7 +641,7 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(name)?;
         let dir_cluster = self.dir_cluster(&meta);
@@ -650,13 +649,13 @@ impl Inode for VFatInode {
         let view = read_dir_view(&state, dir_cluster)?;
         let entry = find_entry(&state, &view, name)?.ok_or(KernelError::NotFound)?;
         if !entry.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         if entry.is_dot() {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         if !dir_is_empty(&state, entry.first_cluster)? {
-            return Err(KernelError::Abi(Errno::ENOTEMPTY));
+            return Err(KernelError::DirectoryNotEmpty);
         }
         mark_deleted(&mut state, &view, &entry)?;
         state.free_clusters_for_chain(entry.first_cluster)?;
@@ -668,12 +667,12 @@ impl Inode for VFatInode {
         self.require_writable()?;
         let meta = self.snapshot();
         if !meta.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         validate_name(old_name)?;
         validate_name(new_name)?;
         if new_parent.filesystem_id() != Some(self.ctx.fs_id) {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         let old_dir_cluster = self.dir_cluster(&meta);
         let new_parent_ino = new_parent.ino().get();
@@ -688,7 +687,7 @@ impl Inode for VFatInode {
                 .ok_or(KernelError::Corrupted)?;
             let slot = read_slot(&state, offset)?;
             if !short_entry_is_dir(&slot) {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             let cluster = short_entry_cluster(&slot, geom.fat_bits);
             if cluster == 0 {
@@ -701,7 +700,7 @@ impl Inode for VFatInode {
         let old_view = read_dir_view(&state, old_dir_cluster)?;
         let source = find_entry(&state, &old_view, old_name)?.ok_or(KernelError::NotFound)?;
         if source.name == "." || source.name == ".." {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         if same_parent && names_equal(old_name, new_name) {
             if old_name == new_name {
@@ -720,17 +719,17 @@ impl Inode for VFatInode {
             };
             if let Some(target) = target {
                 if target.is_dot() {
-                    return Err(KernelError::Abi(Errno::EINVAL));
+                    return Err(KernelError::InvalidArgument);
                 }
                 if target.is_dir() != source.is_dir() {
                     return Err(if source.is_dir() {
-                        KernelError::Abi(Errno::ENOTDIR)
+                        KernelError::NotADirectory
                     } else {
-                        KernelError::Abi(Errno::EISDIR)
+                        KernelError::IsADirectory
                     });
                 }
                 if target.is_dir() && !dir_is_empty(&state, target.first_cluster)? {
-                    return Err(KernelError::Abi(Errno::ENOTEMPTY));
+                    return Err(KernelError::DirectoryNotEmpty);
                 }
                 if same_parent {
                     mark_deleted(&mut state, &old_view, &target)?;
@@ -747,7 +746,7 @@ impl Inode for VFatInode {
             // Refuse moving a directory into itself or one of its descendants.
             let mut cursor = new_dir_cluster;
             if cursor == source.first_cluster && source.first_cluster != 0 {
-                return Err(KernelError::Abi(Errno::EINVAL));
+                return Err(KernelError::InvalidArgument);
             }
             let mut depth = 0usize;
             while cursor != 0 && depth < 64 {
@@ -760,7 +759,7 @@ impl Inode for VFatInode {
                     break;
                 }
                 if parent_entry.first_cluster == source.first_cluster {
-                    return Err(KernelError::Abi(Errno::EINVAL));
+                    return Err(KernelError::InvalidArgument);
                 }
                 cursor = parent_entry.first_cluster;
                 depth += 1;

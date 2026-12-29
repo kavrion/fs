@@ -5,7 +5,6 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use super::*;
@@ -164,7 +163,7 @@ impl ProcBackend for DesktopMock {
 
     fn check_process_access(&self, pid: u64, _writable: bool) -> KernelResult<()> {
         if pid == 100 {
-            Err(KernelError::Abi(Errno::EACCES))
+            Err(KernelError::PermissionDenied)
         } else {
             Ok(())
         }
@@ -281,7 +280,7 @@ fn desktop_process_files_expose_expected_formats() {
     let mut buf = [0u8; 8];
     assert_eq!(
         lookup(&root, "7/mem").read(0, &mut buf),
-        Err(KernelError::Abi(Errno::EIO))
+        Err(KernelError::Io)
     );
 }
 
@@ -294,11 +293,11 @@ fn process_access_control_denies_foreign_pid() {
     let mut buf = [0u8; 64];
     assert_eq!(
         foreign.read(0, &mut buf),
-        Err(KernelError::Abi(Errno::EACCES))
+        Err(KernelError::PermissionDenied)
     );
     assert_eq!(
         lookup(&root, "100/comm").write(0, b"x"),
-        Err(KernelError::Abi(Errno::EACCES))
+        Err(KernelError::PermissionDenied)
     );
     // Own process stays readable.
     assert!(lookup(&root, "7/status").read(0, &mut buf).is_ok());
@@ -321,7 +320,7 @@ fn expanded_sysctl_knobs_and_core_pattern_are_writable() {
     );
     assert_eq!(
         lookup(&sys, "kernel/cap_last_cap").write(0, b"1"),
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     );
     let core = lookup(&sys, "kernel/core_pattern");
     assert_eq!(read_all(&core), b"core\n");

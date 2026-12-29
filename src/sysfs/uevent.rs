@@ -15,7 +15,6 @@
 
 use core::str;
 
-use kernel_abi::Errno;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -119,7 +118,7 @@ pub(super) struct ParsedWrite<'a> {
 }
 
 fn invalid() -> KernelError {
-    KernelError::Abi(Errno::EINVAL)
+    KernelError::InvalidArgument
 }
 
 /// Validate the bytes written to a `uevent` attribute.
@@ -199,7 +198,6 @@ mod tests {
     use alloc::vec::Vec;
     use std::sync::Mutex;
 
-    use kernel_abi::Errno;
     use kernel_core::KernelError;
 
     use super::*;
@@ -360,11 +358,11 @@ mod tests {
         let count = EVENTS.lock().expect("events lock").len();
         assert_eq!(
             uevent.write(0, b"bogus").err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            Some(KernelError::InvalidArgument)
         );
         assert_eq!(
             uevent.write(0, b"").err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            Some(KernelError::InvalidArgument)
         );
         assert_eq!(
             EVENTS.lock().expect("events lock").len(),
