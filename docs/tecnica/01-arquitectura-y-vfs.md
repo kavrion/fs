@@ -1,5 +1,14 @@
 # kernel-fs — arquitectura y VFS
 
+> **Actualización 2026-12-29:** `kernel-fs` (280 tests) mantiene la mecánica
+> VFS neutral, paths/montajes (con `MountFlags`/`MountRequest`/`UmountRequest`
+> neutrales y `NOSYMFOLLOW`) y dev_t neutral (`device_number`/`device_parts`).
+> Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg`
+> viven en `repos/abi-linux/src/linux_views/` y se instalan por hooks; la
+> decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/
+> `fsconfig`/`at` vive en `repos/abi-linux/src/dispatch/fs/`. Las secciones
+> siguientes describen los contratos VFS y de montaje vigentes.
+
 Volver al [índice](../tecnica.md).
 
 ## 1. Arquitectura
@@ -41,7 +50,7 @@ kernel para `statx` y `/proc/<pid>/fdinfo`.
 |---|---|
 | `vfs` | `mod.rs` (re-exports), `node.rs` (traits `Inode`/tipos/caché), `file.rs` (`InodeFile`, `FileSystem`, `Mount`), `permissions.rs` (DAC POSIX, `Credentials`, `AccessMode`, `InodeMeta`), `walk.rs` (path walk con symlinks y `*_as`), `registry.rs` (`Vfs` sobre `MountNamespace`, variantes `*_as`) y `tests.rs` + `tests/{walk,permissions,mount_api}.rs` |
 | `path` | Normalización léxica, join contra `cwd`, split y validación |
-| `mount` | `mount.rs` (flags, `MountPoint`, id estable) + `attrs.rs` (`MOUNT_ATTR_*`, `MountAttrUpdate`), `namespace.rs` (`MountNamespace`, registro/initial/unshare, propagación no-op) y `tree.rs` (`DetachedMountTree`, `OpenTree`); `covering_mount`/`mount_id_for_path` |
+| `mount` | `mount.rs` (flags, `MountPoint`, id estable) + `attrs.rs` (atributos neutrales de montaje, `MountAttrUpdate`), `namespace.rs` (`MountNamespace`, registro/initial/unshare, propagación no-op) y `tree.rs` (`DetachedMountTree`, `OpenTree`); `covering_mount`/`mount_id_for_path` |
 | `block` | Trait `BlockDevice`, `BLOCK_SIZE` y `PartitionDevice` |
 | `partition` | Parser MBR/GPT, CRC32, protective MBR y `Partition` |
 | `tmpfs` | `mod.rs` (fachada y `FileSystem`), `node.rs` (almacén y contabilidad `TmpAccounting`), `inode.rs` (operaciones `Inode`), `options.rs` (`mode=`/`size=`) y tests |

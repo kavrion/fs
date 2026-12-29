@@ -4,7 +4,7 @@
 //! This module adapts a [`BlockDevice`] to the library traits and exposes the
 //! mounted tree as [`Inode`] objects. A mount is read-write only when the
 //! block device reports [`BlockDevice::is_writable`]; otherwise every mutating
-//! operation fails with `EROFS`.
+//! operation fails with `ReadOnlyFilesystem`.
 //!
 //! [`Ext4Fs`] guards the parser and its block device with one `SpinLock`;
 //! inode methods never take the global VFS lock, so ext4 I/O is not performed
@@ -35,7 +35,6 @@
 use alloc::string::String;
 use alloc::sync::Arc;
 
-use kernel_abi::Errno;
 use kernel_core::sync::{SpinLock, SpinLockGuard};
 use kernel_core::{KernelError, KernelResult};
 
@@ -177,7 +176,7 @@ impl Ext4Fs {
 /// Reject a read-write mount when the block device is read-only.
 fn check_mount_mode(flags: MountFlags, writable: bool) -> KernelResult<()> {
     if !flags.contains(MountFlags::RDONLY) && !writable {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     Ok(())
 }

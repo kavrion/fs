@@ -1,6 +1,6 @@
 use super::*;
 use crate::mount as mount_abi;
-use kernel_abi::mount as abi_mount;
+use kavrion_abi::mount as abi_mount;
 
 fn root_with_mounts() -> Vfs {
     let mut vfs = Vfs::new();
@@ -113,7 +113,7 @@ fn cloned_namespace_mounts_and_umounts_stay_isolated() {
 #[test]
 fn recursive_mount_attrs_update_descendants_and_can_clear() {
     let mut vfs = root_with_mounts();
-    let set = abi_mount::MOUNT_ATTR_RDONLY | abi_mount::MOUNT_ATTR_NOEXEC;
+    let set = abi_mount::RDONLY | abi_mount::NOEXEC;
     vfs.set_mount_attrs("/mnt", set, 0, true).unwrap();
 
     let flags_at = |vfs: &Vfs, target: &str| {
@@ -129,19 +129,14 @@ fn recursive_mount_attrs_update_descendants_and_can_clear() {
     assert!(!flags_at(&vfs, "/").contains(MountFlags::RDONLY));
 
     // Non-recursive change via a path inside the mount updates only it.
-    vfs.set_mount_attrs("/mnt/sub", abi_mount::MOUNT_ATTR_NODEV, 0, false)
+    vfs.set_mount_attrs("/mnt/sub", abi_mount::NODEV, 0, false)
         .unwrap();
     assert!(flags_at(&vfs, "/mnt/sub").contains(MountFlags::NODEV));
     assert!(!flags_at(&vfs, "/mnt").contains(MountFlags::NODEV));
 
     // Clearing RDONLY removes it from the selected subtree.
-    vfs.set_mount_attrs(
-        "/mnt",
-        0,
-        abi_mount::MOUNT_ATTR_RDONLY | abi_mount::MOUNT_ATTR_NOEXEC,
-        true,
-    )
-    .unwrap();
+    vfs.set_mount_attrs("/mnt", 0, abi_mount::RDONLY | abi_mount::NOEXEC, true)
+        .unwrap();
     assert!(!flags_at(&vfs, "/mnt").contains(MountFlags::RDONLY));
     assert!(!flags_at(&vfs, "/mnt").contains(MountFlags::NOEXEC));
     assert!(!flags_at(&vfs, "/mnt/sub").contains(MountFlags::RDONLY));
@@ -153,12 +148,12 @@ fn recursive_mount_attrs_update_descendants_and_can_clear() {
     );
     assert_eq!(
         vfs.set_mount_attrs("/mnt", 0x8000, 0, false).err(),
-        Some(KernelError::Abi(Errno::EINVAL))
+        Some(KernelError::InvalidArgument)
     );
     assert_eq!(
-        vfs.set_mount_attrs("/mnt", abi_mount::MOUNT_ATTR_IDMAP, 0, false)
+        vfs.set_mount_attrs("/mnt", abi_mount::IDMAP, 0, false)
             .err(),
-        Some(KernelError::Abi(Errno::EINVAL))
+        Some(KernelError::InvalidArgument)
     );
 }
 
@@ -248,10 +243,7 @@ fn mount_fs_with_data_forwards_tmpfs_options() {
     assert_eq!(root.mode().get(), S_IFDIR | 0o1777);
     let file = vfs.create("/tmp/file", Mode::new(0o644)).unwrap();
     assert_eq!(file.write(0, &[0u8; 4096]).unwrap(), 4096);
-    assert_eq!(
-        file.write(4096, b"x").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(file.write(4096, b"x").err(), Some(KernelError::NoSpaceLeft));
 
     vfs.mkdir("/bad", Mode::new(0o755)).unwrap();
     assert_eq!(

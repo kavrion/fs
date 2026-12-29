@@ -2,9 +2,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -157,7 +156,7 @@ impl Inode for NinePInode {
 
     fn lookup(&self, name: &str) -> KernelResult<InodeRef> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         let child = join_path(&self.path, name);
@@ -167,7 +166,7 @@ impl Inode for NinePInode {
 
     fn readdir(&self) -> KernelResult<Vec<DirEntry>> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let fid = self.state.walk_path(&self.path)?;
         self.state.open(fid.fid(), O_RDONLY)?;
@@ -193,7 +192,7 @@ impl Inode for NinePInode {
     fn read(&self, offset: u64, buf: &mut [u8]) -> KernelResult<usize> {
         let kind = self.file_type();
         if kind.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         if kind == FileType::Symlink {
             return self.readlink(offset, buf);
@@ -208,7 +207,7 @@ impl Inode for NinePInode {
         while total < buf.len() {
             let off = offset
                 .checked_add(total as u64)
-                .ok_or(KernelError::Abi(Errno::EOVERFLOW))?;
+                .ok_or(KernelError::Overflow)?;
             let want = core::cmp::min(buf.len() - total, max);
             let data = self.state.read_chunk(fid.fid(), off, want as u32)?;
             if data.is_empty() {
@@ -228,8 +227,8 @@ impl Inode for NinePInode {
             return Ok(0);
         }
         match self.file_type() {
-            FileType::Dir => return Err(KernelError::Abi(Errno::EISDIR)),
-            FileType::Symlink => return Err(KernelError::Abi(Errno::EINVAL)),
+            FileType::Dir => return Err(KernelError::IsADirectory),
+            FileType::Symlink => return Err(KernelError::InvalidArgument),
             _ => {}
         }
         let fid = self.state.walk_path(&self.path)?;
@@ -239,7 +238,7 @@ impl Inode for NinePInode {
         while total < data.len() {
             let off = offset
                 .checked_add(total as u64)
-                .ok_or(KernelError::Abi(Errno::EOVERFLOW))?;
+                .ok_or(KernelError::Overflow)?;
             let end = core::cmp::min(total.saturating_add(max), data.len());
             let written = self.state.write_chunk(fid.fid(), off, &data[total..end])? as usize;
             if written == 0 {
@@ -250,7 +249,7 @@ impl Inode for NinePInode {
         if total > 0 {
             let end = offset
                 .checked_add(total as u64)
-                .ok_or(KernelError::Abi(Errno::EOVERFLOW))?;
+                .ok_or(KernelError::Overflow)?;
             let mut meta = self.meta.lock();
             if end > meta.size {
                 meta.size = end;
@@ -261,7 +260,7 @@ impl Inode for NinePInode {
 
     fn truncate(&self, size: u64) -> KernelResult<()> {
         if self.file_type() != FileType::File {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         self.state.setattr(
             &self.path,
@@ -279,7 +278,7 @@ impl Inode for NinePInode {
 
     fn create(&self, name: &str, mode: Mode) -> KernelResult<InodeRef> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         let child = join_path(&self.path, name);
@@ -292,7 +291,7 @@ impl Inode for NinePInode {
 
     fn mkdir(&self, name: &str, mode: Mode) -> KernelResult<InodeRef> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         let child = join_path(&self.path, name);
@@ -303,10 +302,10 @@ impl Inode for NinePInode {
 
     fn mknod(&self, name: &str, mode: Mode, _dev: u64) -> KernelResult<InodeRef> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         if !matches!(mode.get() & S_IFMT, S_IFREG | S_IFIFO) {
-            return Err(KernelError::Abi(Errno::EOPNOTSUPP));
+            return Err(KernelError::OperationNotSupported);
         }
         path::validate_name(name)?;
         let child = join_path(&self.path, name);
@@ -316,7 +315,7 @@ impl Inode for NinePInode {
 
     fn unlink(&self, name: &str) -> KernelResult<()> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         self.state.unlinkat(&self.path, name, 0)
@@ -324,7 +323,7 @@ impl Inode for NinePInode {
 
     fn rmdir(&self, name: &str) -> KernelResult<()> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         self.state.unlinkat(&self.path, name, AT_REMOVEDIR)
@@ -332,7 +331,7 @@ impl Inode for NinePInode {
 
     fn symlink(&self, name: &str, target: &str) -> KernelResult<InodeRef> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         if target.is_empty() || target.len() > path::MAX_PATH_LEN || target.as_bytes().contains(&0)
@@ -346,32 +345,32 @@ impl Inode for NinePInode {
 
     fn hard_link(&self, name: &str, target: &InodeRef) -> KernelResult<()> {
         if !self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(name)?;
         let Some(target_path) = target.relative_path() else {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         };
         if target.filesystem_id() != Some(self.state.fs_id()) {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         if target.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::EPERM));
+            return Err(KernelError::NotPermitted);
         }
         self.state.link(target_path, &self.path, name)
     }
 
     fn rename(&self, old_name: &str, new_parent: &InodeRef, new_name: &str) -> KernelResult<()> {
         if !self.file_type().is_dir() || !new_parent.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         path::validate_name(old_name)?;
         path::validate_name(new_name)?;
         let Some(new_path) = new_parent.relative_path() else {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         };
         if new_parent.filesystem_id() != Some(self.state.fs_id()) {
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         self.state
             .renameat(&self.path, old_name, new_path, new_name)

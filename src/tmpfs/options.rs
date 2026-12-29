@@ -5,11 +5,11 @@
 //! `K`/`M`/`G` suffix; `uid=`/`gid=` are decimal 32-bit IDs; `nr_inodes=` is a
 //! positive decimal inode limit. Unknown options are ignored so existing
 //! callers with extra tmpfs options keep working. Invalid values for the
-//! recognized keys fail with `EINVAL`.
+//! recognized keys fail with `InvalidArgument`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::{KernelError, KernelResult};
 
 /// Default permission bits of a freshly created tmpfs root directory.

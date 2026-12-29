@@ -3,10 +3,12 @@
 //! The implementation is split by responsibility:
 //! - [`node`] defines [`Inode`], file types and cache identity;
 //! - [`file`] defines open files, [`FileSystem`] and [`Mount`];
+//! - [`device`] packs and splits device `(major, minor)` identifiers;
 //! - [`permissions`] implements POSIX DAC and capability checks;
 //! - [`walk`] resolves symlink-aware paths over a mount table;
 //! - [`registry`] wraps the mount namespace in [`Vfs`].
 
+mod device;
 mod file;
 mod node;
 mod permissions;
@@ -16,6 +18,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
+pub use device::{device_number, device_parts};
 pub use file::{File, FileSystem, InodeFile, Mount, StatFs};
 pub(crate) use node::notify_modified;
 pub use node::{

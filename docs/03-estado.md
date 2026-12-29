@@ -2,10 +2,22 @@
 
 Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md).
 
+- **Actualización 2026-12-29:** las vistas Linux `/proc`, `/sys`, cgroup2,
+  `/dev`, `/dev/pts` y `/dev/kmsg` se movieron a
+  `repos/abi-linux/src/linux_views/` (junto con sus 130+ tests); `kernel-fs`
+  conserva contenedores VFS neutrales, hooks (`set_root_hook`, `ProcIdentity`/
+  `set_proc_identity`, `DevPtsConventions`, `StaticLink`, `DevCatalog`,
+  snapshots sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
+  (`sysfs/fallback.rs`, `devfs/catalog.rs`). Los párrafos siguientes de este
+  documento sobre procfs/sysfs/devpts/cgroup2 describen el comportamiento que
+  ahora implementa `abi-linux/src/linux_views/`; `kernel-fs` aporta los
+  contenedores y hooks. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/
+  Cgroup2Fs (solo tmpfs/DevFs neutral). La suite de host de `kernel-fs` suma
+  **280 tests**.
 - VFS, normalización de paths, montajes, tmpfs, `CpioFs`, identidad de caché y
   política `cache_sharable`/`shared_writable`, VFS partido con permisos POSIX
   DAC, namespaces de montaje clonables, atributos/árboles de montaje y tmpfs
-  `mode=`/`size=`: implementados; la suite de host suma 370 tests (cgroup2 26).
+  `mode=`/`size=`: implementados.
 - F3.1-a: tmpfs amplía la superficie local de metadatos/enlaces con
   `NodeData::Symlink`, `FileMeta` mutable (uid/gid/nlink/atime/mtime/ctime),
   hard links, rename vía `take_child`/`put_child`, `symlink`/`readlink`,
@@ -59,9 +71,11 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   conjuntos de capabilities (`CapInh`/`CapPrm`/`CapEff`/`CapBnd`/`CapAmb`) y
   `/proc/sys/net/ipv4/ping_group_range` (0644) valida y actualiza el rango de
   grupos para ping `SOCK_DGRAM`; sin backend mantiene el contenido fijo
-  anterior. `/proc/version` usa `kernel_abi::identity::VERSION_LINE` y
-  `/proc/sys/kernel/{ostype,osrelease,version}` usan `SYSNAME`, `OS_RELEASE` y
-  `VERSION_SYSCTL` (`0.1.0-kavrion`). `MountPoint::id` da identidad estable a
+  anterior. `/proc/version` usa `kavrion_abi::identity::VERSION_LINE` y
+  `/proc/sys/kernel/{osrelease,version}` usan `OS_RELEASE` y `VERSION_SYSCTL`
+  (`0.1.0-kavrion`); la identidad de `/proc` se instala desde
+  `abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity` (`ostype`
+  `Kavrion` en nativo y `Linux` en compat). `MountPoint::id` da identidad estable a
   cada montaje para `statx` y `fdinfo`.
 - devtmpfs: árbol estático de once nodos de carácter, entre ellos `tty0` como
   alias de consola (`major` 4, `minor` 0), más los dispositivos de bloque
@@ -214,8 +228,9 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
 ## Pendientes del workspace
 
 Los pendientes del workspace están en [`05-roadmap.md`](05-roadmap.md): la
-identidad Kavrion (`kernel-abi::identity`, `SYSNAME=Linux`, release
-`0.1.0-kavrion`), el tiempo de arranque (caché de directorios de ext4; VM de
+identidad Kavrion (`kavrion_abi::identity`, release `0.1.0-kavrion`;
+`ostype` configurable con default `Kavrion` y `Linux` en compat), el
+tiempo de arranque (caché de directorios de ext4; VM de
 ~41 s a ~28 s de pared) y `xinstall` (validación post-instalación y
 autoinstalación `cidata`) quedaron cerrados el 2026-12-17. El live Kavrion real
 (ISO9660/SquashFS/loop/overlay, initramfs live, KBI UEFI) está cerrado y

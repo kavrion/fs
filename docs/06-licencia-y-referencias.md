@@ -8,9 +8,10 @@
 - [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md):
   arquitectura, caché, CpioFs, paths y montajes.
 - [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md): tmpfs,
-  procfs (incluidos `ns/{mnt,uts}`), devtmpfs (incluido el registro de bloque y
-  `tty0`), devpts sobre la capa PTY, overlay, ext4 (persistencia de metadatos,
-  xattrs y `mknod`), vfat FAT12/16/32, btrfs, 9p RW, cgroup2 y sysfs.
+  contenedores/hooks de vistas (procfs/sysfs/devfs/devpts/cgroup2), ext4
+  (persistencia de metadatos, xattrs y `mknod`), vfat FAT12/16/32, btrfs, 9p RW,
+  overlay, ISO9660 y SquashFS; las vistas Linux completas y sus tests viven en
+  `repos/abi-linux/src/linux_views/`.
 - [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md):
   errores, tests, limitaciones y próximos pasos.
 - [`estructura.md`](estructura.md): árbol de `src/`, responsabilidades,

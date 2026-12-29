@@ -1,62 +1,22 @@
-//! devtmpfs with fixed character nodes, dynamic registrations and symlinks.
+//! Neutral devtmpfs container: device tree mechanics and provider hooks.
 //!
-//! Every [`DevFs::mount`] builds a fresh tree with the usual character nodes
-//! plus the PTY entry points:
+//! The Linux fixed-device catalog (node names, modes, major/minor numbers,
+//! static directories and extension descriptors), device behaviors and
+//! compatibility links live in `abi-linux/src/linux_views/devfs` and are
+//! installed through [`catalog::set_catalog`] and [`set_static_links`]. This
+//! crate owns the neutral mechanics: dynamic block/character/symlink
+//! registries, mutable node metadata, console callbacks and the synthetic
+//! tree that resolves both live registries and the active fixed catalog.
 //!
-//! | Node | Read | Write |
-//! |---|---|---|
-//! | `null` | EOF (`0`) | discards, returns `len` |
-//! | `zero` | fills with zeros | discards, returns `len` |
-//! | `full` | fills with zeros | `ENOSPC` |
-//! | `random`, `urandom` | kernel CSPRNG bytes | discards, returns `len` |
-//! | `console`, `tty`, `ttyS0`, `tty0`, `tty1` | console callback | console callback |
-//! | `ptmx` | `ENXIO` (opened through the descriptor layer) | `ENXIO` |
-//! | `pts/` | directory; slaves are resolved by the descriptor layer | - |
-//!
-//! The `ttyS0`, `tty0` and `tty1` aliases exist so systemd/getty can open the serial
-//! console by its usual name: both use the same callbacks, mode `0o600` and
-//! termios state as `console`/`tty`.
-//!
-//! Los dispositivos de bloque viven en un registro global
-//! ([`register_block_device`]) independiente del montaje: registrarlos antes o
-//! después de montar `/dev` publica el mismo nodo `S_IFBLK`, y
-//! [`unregister_block_device`] lo retira. Los nombres no pueden colisionar con
-//! los nodos de caracteres fijos. Las lecturas de bloque deben estar alineadas
-//! a 512 bytes y se reenvían a [`crate::block::BlockDevice`]; las escrituras y
-//! el truncado fallan con `EROFS` (o `EOPNOTSUPP` si el registro es escribible).
-//! Todavía no existe un modelo de eventos hotplug.
-//!
-//! Los dispositivos de caracteres dinámicos viven en
-//! [`crate::char`] y se publican con [`register_char_device`]. Aceptan nombres
-//! anidados (`dri/card0`): los directorios intermedios aparecen en el árbol
-//! montado y desaparecen al retirar el último nodo, de modo que
-//! `/dev/dri/card0` sólo existe mientras el driver DRM lo registra. Los nodos
-//! dinámicos usan permisos `0o600` (sólo root) y exponen su
-//! [`crate::char::CharDevice`] mediante [`crate::vfs::Inode::char_device`],
-//! que la capa de descriptores usa para `read`, `write`, `ioctl`, `poll` y
-//! `mmap`.
-//!
-//! Los symlinks dinámicos (por ejemplo `/dev/log` ->
-//! `/run/systemd/journal/dev-log`) se crean con [`crate::vfs::Inode::symlink`]
-//! y se guardan en un registro global con inodos propios, modo `S_IFLNK | 0o777`
-//! y `size()` igual a la longitud del target. El path walk del VFS los sigue
-//! mediante `size()` + `read()` (el `readlink` genérico) y respeta
-//! `O_NOFOLLOW`/`resolve_nofollow`; [`crate::vfs::Inode::unlink`] solo elimina
-//! symlinks dinámicos y deja intactos los nodos fijos, los dispositivos y los
-//! directorios. Los nombres se validan contra los nodos fijos, los registros
-//! de bloque y de caracteres y el propio registro de symlinks.
-//!
-//! The two random nodes are **not** a CSPRNG; they only provide non-repeating
-//! boot-time data. Console and tty delegate to function pointers installed by
-//! the kernel through [`set_console_io`]; without them both operations fail
-//! with `ENXIO`. Reads may block until the first byte because the kernel
-//! callback wraps the polling UART read. `ptmx` and the dynamic `pts/N` opens
-//! are intercepted by the kernel before the VFS, so this driver only exposes
-//! their metadata.
+//! Without a provider the fallback catalog exposes only a minimal
+//! console/null/tty surface used by early boot and neutral tests. Random nodes
+//! only provide non-repeating boot-time bytes. Fixed `Console` nodes delegate
+//! to callbacks installed through [`set_console_io`]; without them reads and
+//! writes answer `NoSuchDeviceOrAddress`.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -64,6 +24,7 @@ use crate::mount::MountFlags;
 use crate::vfs::{FileSystem, InodeRef, S_IFMT};
 
 mod block;
+pub mod catalog;
 mod links;
 mod nodes;
 
@@ -71,46 +32,19 @@ pub use block::{
     block_device, block_device_names, block_device_numbers, block_device_size,
     register_block_device, reset_block_devices, unregister_block_device,
 };
+pub use catalog::{
+    DevCatalog, FixedDir, FixedKind, FixedNode, TpmNode, catalog, clear_catalog, set_catalog,
+};
 pub use links::reset_symlinks;
 pub use nodes::{
     char_device, char_device_names, char_device_numbers, fixed_device_numbers,
     register_char_device, reset_char_devices, unregister_char_device,
 };
 
-#[cfg(test)]
-mod tests;
-
 /// Inode number of the devtmpfs root.
 const ROOT_INO: u64 = 1;
 /// First inode number handed out to a device node.
 const FIRST_NODE_INO: u64 = 2;
-/// Permissions of the regular character devices.
-const DEVICE_PERMISSIONS: u32 = 0o666;
-/// Permissions of `console` and the terminal aliases.
-const CONSOLE_PERMISSIONS: u32 = 0o600;
-/// Linux major/minor numbers of the fixed character nodes.
-const CONSOLE_MAJOR: u32 = 5;
-const CONSOLE_MINOR: u32 = 1;
-const TTY_MAJOR: u32 = 5;
-const TTY_MINOR: u32 = 0;
-const PTMX_MAJOR: u32 = 5;
-const PTMX_MINOR: u32 = 2;
-const SERIAL_MAJOR: u32 = 4;
-const SERIAL_MINOR: u32 = 64;
-const VT_MAJOR: u32 = 4;
-const VT_MINOR: u32 = 1;
-const MEM_MAJOR: u32 = 1;
-const NULL_MINOR: u32 = 3;
-const ZERO_MINOR: u32 = 5;
-const FULL_MINOR: u32 = 7;
-const RANDOM_MINOR: u32 = 8;
-const URANDOM_MINOR: u32 = 9;
-/// Synthetic major number reported for registered block devices.
-const BLOCK_MAJOR: u32 = 253;
-/// Permissions of dynamically registered block devices.
-const BLOCK_PERMISSIONS: u32 = 0o660;
-/// Permissions of dynamically registered character devices (root only).
-const CHAR_PERMISSIONS: u32 = 0o600;
 /// First inode number handed out to a block device.
 ///
 /// Static nodes use `2..=10`, so starting at 256 leaves room for future fixed
@@ -118,6 +52,29 @@ const CHAR_PERMISSIONS: u32 = 0o600;
 const FIRST_BLOCK_INO: u64 = 256;
 /// Maximum accepted block-device name length (`NAME_MAX`).
 const MAX_BLOCK_NAME_LEN: usize = 255;
+
+/// Static symlink exposed at the devtmpfs root by a compatibility profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaticLink {
+    pub name: &'static str,
+    pub target: &'static str,
+}
+
+static STATIC_LINKS: SpinLock<&'static [StaticLink]> = SpinLock::new(&[]);
+
+/// Install the compatibility-profile static links exposed under `/dev`.
+pub fn set_static_links(links: &'static [StaticLink]) {
+    *STATIC_LINKS.lock() = links;
+}
+
+/// Remove installed static links and return to the neutral device tree.
+pub fn clear_static_links() {
+    *STATIC_LINKS.lock() = &[];
+}
+
+pub(super) fn static_links() -> &'static [StaticLink] {
+    *STATIC_LINKS.lock()
+}
 
 /// Console write callback: sends bytes to the kernel console.
 pub type ConsoleWrite = fn(&[u8]);
@@ -181,7 +138,7 @@ impl DeviceMeta {
 ///
 /// The kernel calls this once during VFS setup. A second call returns
 /// [`KernelError::AlreadyExists`]; the caller may log the failure and keep
-/// booting, since the nodes then answer `ENXIO`.
+/// booting, since the nodes then answer `NoSuchDeviceOrAddress`.
 pub fn set_console_io(write: ConsoleWrite, read: ConsoleRead) -> KernelResult<()> {
     let mut slot = CONSOLE_IO.lock();
     if slot.is_some() {
@@ -189,6 +146,11 @@ pub fn set_console_io(write: ConsoleWrite, read: ConsoleRead) -> KernelResult<()
     }
     *slot = Some(ConsoleIo { write, read });
     Ok(())
+}
+
+/// Remove the console callbacks (neutral teardown helper for tests).
+pub fn clear_console_io() {
+    *CONSOLE_IO.lock() = None;
 }
 
 /// Static devtmpfs driver.

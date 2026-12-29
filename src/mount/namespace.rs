@@ -35,9 +35,9 @@ pub enum MountPropagation {
 
 /// A cloneable mount table.
 ///
-/// Cloning a namespace models `unshare(CLONE_NEWNS)`/`fork`: the clone starts
-/// with the same mount entries and IDs, but subsequent mount, bind, move,
-/// remount, attribute or unmount changes stay inside the cloned table.
+/// Cloning a namespace models namespace isolation: the clone starts with the
+/// same mount entries and IDs, but subsequent mount, bind, move, remount,
+/// attribute or unmount changes stay inside the cloned table.
 #[derive(Clone, Default)]
 pub struct MountNamespace {
     mounts: Vec<MountPoint>,
@@ -52,7 +52,7 @@ impl MountNamespace {
         &self.mounts
     }
 
-    /// Clone this namespace (`unshare(CLONE_NEWNS)` semantics).
+    /// Clone this namespace into an isolated copy.
     pub fn unshare(&self) -> Self {
         self.clone()
     }
@@ -136,9 +136,8 @@ impl MountNamespace {
     ///
     /// Both paths are resolved through this namespace. A directory can only
     /// be bound onto a directory and a non-directory only onto a
-    /// non-directory; the mismatch is reported as `ENOTDIR`. `recursive` also
-    /// clones every mount below `source`, remapping its target under `target`
-    /// (`MS_REC`).
+    /// non-directory; the mismatch is reported as `NotADirectory`. `recursive` also
+    /// clones every mount below `source`, remapping its target under `target`.
     pub fn bind_mount(
         &mut self,
         source: &str,
@@ -151,7 +150,7 @@ impl MountNamespace {
         let (source_inode, _) = walk_path(&self.mounts, &source, true, None)?;
         let (target_inode, _) = walk_path(&self.mounts, &target, true, None)?;
         if source_inode.file_type().is_dir() != target_inode.file_type().is_dir() {
-            return Err(KernelError::Abi(kernel_abi::Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let source_mount = self
             .covering_mount(&source)
@@ -187,9 +186,8 @@ impl MountNamespace {
 
     /// Change the per-mount flags of the mount at `target`.
     ///
-    /// With `merge` (`MS_REMOUNT|MS_BIND`) only the requested flags are
-    /// applied and the rest stay as they were. Without it the mutable flag set
-    /// is replaced, which is the classic `MS_REMOUNT` behavior and allows
+    /// With `merge` only the requested flags are applied and the rest stay as
+    /// they were. Without it the mutable flag set is replaced, which allows
     /// clearing `RDONLY` with an empty request.
     pub fn remount(&mut self, target: &str, flags: MountFlags, merge: bool) -> KernelResult<()> {
         let target = path::normalize(target)?;
@@ -209,7 +207,7 @@ impl MountNamespace {
         Ok(())
     }
 
-    /// Move the mount at `source` to `target` (`MS_MOVE`).
+    /// Move the mount at `source` to `target`.
     ///
     /// The mount keeps its identity. `source` must be an exact mount target and
     /// `target` must exist; an existing mount at `target` is replaced, so the
@@ -250,10 +248,10 @@ impl MountNamespace {
         Ok(())
     }
 
-    /// Detach the mount at `target` and every mount below it (`MNT_DETACH`).
+    /// Detach the mount at `target` and every mount below it.
     ///
-    /// This is the lazy `umount2` path: it does not fail because a nested mount
-    /// is still attached. The root mount `/` remains busy.
+    /// Detached unmount does not fail because a nested mount is still
+    /// attached. The root mount `/` remains busy.
     pub fn umount_detach(&mut self, target: &str) -> KernelResult<()> {
         let target = path::normalize(target)?;
         if target == "/" {
@@ -295,11 +293,11 @@ impl MountNamespace {
         Ok(MountPropagation::Private)
     }
 
-    /// Apply `mount_setattr(2)` attribute changes.
+    /// Apply neutral mount attribute changes.
     ///
     /// Selects the mount covering `target`. With `recursive`, every mount in
     /// the namespace whose target lives at or below that mount target is
-    /// updated too. Invalid masks or `set`/`clear` overlap fail with `EINVAL`
+    /// updated too. Invalid masks or `set`/`clear` overlap fail with `InvalidArgument`
     /// before any mount is modified.
     pub fn set_mount_attrs(
         &mut self,
@@ -360,7 +358,7 @@ impl MountNamespaceRegistry {
         core::mem::replace(&mut self.initial, namespace)
     }
 
-    /// Clone the initial namespace (`unshare(CLONE_NEWNS)` semantics).
+    /// Clone the initial namespace.
     pub fn unshare(&self) -> MountNamespace {
         self.initial.clone()
     }

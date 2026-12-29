@@ -15,7 +15,7 @@
 //! and copy-up preserves every lower attribute. Hard links require the target
 //! on the upper backing filesystem; a lower-only target is copied up first, so
 //! pre-existing lower aliases that were never copied up are not unified.
-//! Renaming a directory still returns `EXDEV` because overlay directory
+//! Renaming a directory still returns `CrossDeviceLink` because overlay directory
 //! rename is not implemented. The work directory is validated but unused, and
 //! the `.wh.` namespace is reserved in the upper layer.
 
@@ -24,9 +24,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -101,7 +100,7 @@ impl OverlayDir {
     /// when it only exists in the lower layer.
     fn ensure_upper(&self) -> KernelResult<InodeRef> {
         if self.readonly {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         if let Some(upper) = self.upper() {
             return Ok(upper);
@@ -112,7 +111,7 @@ impl OverlayDir {
         let parent_upper = parent.ensure_upper()?;
         if let Some(existing) = optional_lookup(&parent_upper, &self.name)? {
             if !existing.file_type().is_dir() {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             self.set_upper(&existing);
             return Ok(existing);
@@ -124,7 +123,7 @@ impl OverlayDir {
             Err(KernelError::AlreadyExists) => {
                 let existing = parent_upper.lookup(&self.name)?;
                 if !existing.file_type().is_dir() {
-                    return Err(KernelError::Abi(Errno::ENOTDIR));
+                    return Err(KernelError::NotADirectory);
                 }
                 self.set_upper(&existing);
                 return Ok(existing);
@@ -198,13 +197,13 @@ impl OverlayInode {
     }
 
     fn dir(&self) -> KernelResult<&Arc<OverlayDir>> {
-        self.dir.as_ref().ok_or(KernelError::Abi(Errno::ENOTDIR))
+        self.dir.as_ref().ok_or(KernelError::NotADirectory)
     }
 
     /// Upper directory for this inode, copying it up when necessary.
     fn upper_dir(&self) -> KernelResult<InodeRef> {
         if self.readonly {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         self.dir()?.ensure_upper()
     }
@@ -220,7 +219,7 @@ impl OverlayInode {
     /// Writable inode that receives metadata changes.
     fn metadata_target(&self) -> KernelResult<InodeRef> {
         if self.readonly {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         match self.file_type() {
             FileType::Dir => self.upper_dir(),
@@ -239,7 +238,7 @@ impl OverlayInode {
 
     fn whiteout(&self, upper_dir: &InodeRef, name: &str) -> KernelResult<()> {
         let Some(whiteout) = whiteout_for(name)? else {
-            return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+            return Err(KernelError::NameTooLong);
         };
         match upper_dir.create(&whiteout, Mode::new(WHITEOUT_MODE)) {
             Ok(_) => Ok(()),
@@ -513,18 +512,18 @@ impl Inode for OverlayInode {
             return Err(KernelError::NotFound);
         }
         if lower.is_some() && whiteout_for(name)?.is_none() {
-            return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+            return Err(KernelError::NameTooLong);
         }
         if let Some(upper) = &upper {
             if upper.file_type().is_dir() {
-                return Err(KernelError::Abi(Errno::EISDIR));
+                return Err(KernelError::IsADirectory);
             }
             upper_dir.unlink(name)?;
         } else if lower
             .as_ref()
             .is_some_and(|lower| lower.file_type().is_dir())
         {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         if lower.is_some() {
             self.whiteout(&upper_dir, name)?;
@@ -544,17 +543,17 @@ impl Inode for OverlayInode {
             return Err(KernelError::NotFound);
         }
         if lower.is_some() && whiteout_for(name)?.is_none() {
-            return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+            return Err(KernelError::NameTooLong);
         }
         if let Some(upper) = &upper {
             if !upper.file_type().is_dir() {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
         } else if !lower
             .as_ref()
             .is_some_and(|lower| lower.file_type().is_dir())
         {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         let child = Arc::new(Self::new(
             name,
@@ -568,7 +567,7 @@ impl Inode for OverlayInode {
             .iter()
             .any(|entry| entry.name != "." && entry.name != "..")
         {
-            return Err(KernelError::Abi(Errno::ENOTEMPTY));
+            return Err(KernelError::DirectoryNotEmpty);
         }
         if let Some(upper) = &upper {
             // Remove whiteout bookkeeping files so the underlying rmdir sees
@@ -639,7 +638,7 @@ impl Inode for OverlayInode {
 
     fn read(&self, offset: u64, buffer: &mut [u8]) -> KernelResult<usize> {
         if self.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         match self.upper() {
             Some(upper) => upper.read(offset, buffer),
@@ -654,7 +653,7 @@ impl Inode for OverlayInode {
     fn write(&self, offset: u64, data: &[u8]) -> KernelResult<usize> {
         match self.file_type() {
             FileType::File => {}
-            FileType::Dir => return Err(KernelError::Abi(Errno::EISDIR)),
+            FileType::Dir => return Err(KernelError::IsADirectory),
             _ => return Err(KernelError::NotSupported),
         }
         copy::copy_up(self)?.write(offset, data)
@@ -663,7 +662,7 @@ impl Inode for OverlayInode {
     fn truncate(&self, size: u64) -> KernelResult<()> {
         match self.file_type() {
             FileType::File => {}
-            FileType::Dir => return Err(KernelError::Abi(Errno::EISDIR)),
+            FileType::Dir => return Err(KernelError::IsADirectory),
             _ => return Err(KernelError::NotSupported),
         }
         copy::copy_up(self)?.truncate(size)
@@ -681,7 +680,7 @@ impl OverlayFs {
     /// Build an overlay over three already-resolved directories.
     ///
     /// All three roots must be directories; otherwise the call fails with
-    /// `ENOTDIR`. The work directory is validated for future atomic copy-up
+    /// `NotADirectory`. The work directory is validated for future atomic copy-up
     /// support but is not used by the current implementation.
     pub fn new(lower: InodeRef, upper: InodeRef, work: InodeRef) -> KernelResult<Self> {
         require_dir(&lower)?;
@@ -741,7 +740,7 @@ fn require_dir(inode: &InodeRef) -> KernelResult<()> {
     if inode.file_type().is_dir() {
         Ok(())
     } else {
-        Err(KernelError::Abi(Errno::ENOTDIR))
+        Err(KernelError::NotADirectory)
     }
 }
 
@@ -793,7 +792,7 @@ pub(super) fn require_same_filesystem(left: &InodeRef, right: &InodeRef) -> Kern
     if let (Some((left_fs, _)), Some((right_fs, _))) = (left.cache_id(), right.cache_id())
         && left_fs != right_fs
     {
-        return Err(KernelError::Abi(Errno::EXDEV));
+        return Err(KernelError::CrossDeviceLink);
     }
     Ok(())
 }

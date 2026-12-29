@@ -1,101 +1,97 @@
-//! Linux `MOUNT_ATTR_*` translation for `fsmount(2)` and `mount_setattr(2)`.
+//! Neutral mount attribute translation and updates.
 //!
-//! `kernel-abi` exposes the attribute bit values; this module maps them to the
-//! internal [`MountFlags`] and applies `mount_setattr` style `set`/`clear`
-//! updates. Linux has no separate `_CLR` constants: clearing uses the same
-//! attribute bit values in a second mask. `MOUNT_ATTR_NOSYMFOLLOW` is accepted
-//! and ignored because the flat VFS has no per-mount symlink-follow flag, and
-//! `MOUNT_ATTR_IDMAP` is rejected until user namespaces exist.
+//! `kavrion-abi` exposes the neutral attribute bit values; this module maps
+//! them to the internal [`MountFlags`] and applies `set`/`clear` attribute
+//! updates. Clearing uses the same neutral attribute bit values in a second
+//! mask. `IDMAP` is rejected until user namespaces exist.
 
-use kernel_abi::Errno;
-use kernel_abi::mount as mount_abi;
+use kavrion_abi::mount;
 use kernel_core::{KernelError, KernelResult};
 
 use super::MountFlags;
 
-const SUPPORTED_ATTRS: u32 = mount_abi::MOUNT_ATTR_RDONLY
-    | mount_abi::MOUNT_ATTR_NOSUID
-    | mount_abi::MOUNT_ATTR_NODEV
-    | mount_abi::MOUNT_ATTR_NOEXEC
-    | mount_abi::MOUNT_ATTR_ATIME
-    | mount_abi::MOUNT_ATTR_NODIRATIME
-    | mount_abi::MOUNT_ATTR_NOSYMFOLLOW;
+const SUPPORTED_ATTRS: u32 = mount::RDONLY
+    | mount::NOSUID
+    | mount::NODEV
+    | mount::NOEXEC
+    | mount::ATIME_MASK
+    | mount::NODIRATIME
+    | mount::NOSYMFOLLOW;
 
 fn validate_set_atime(attrs: u32) -> KernelResult<()> {
-    let atime = attrs & mount_abi::MOUNT_ATTR_ATIME;
-    if atime == 0
-        || atime == mount_abi::MOUNT_ATTR_NOATIME
-        || atime == mount_abi::MOUNT_ATTR_STRICTATIME
-    {
+    let atime = attrs & mount::ATIME_MASK;
+    if atime == 0 || atime == mount::NOATIME || atime == mount::STRICTATIME {
         Ok(())
     } else {
-        Err(KernelError::Abi(Errno::EINVAL))
+        Err(KernelError::InvalidArgument)
     }
 }
 
 fn validate_clear_atime(attrs: u32) -> KernelResult<()> {
-    let atime = attrs & mount_abi::MOUNT_ATTR_ATIME;
-    let leaf = mount_abi::MOUNT_ATTR_NOATIME | mount_abi::MOUNT_ATTR_STRICTATIME;
+    let atime = attrs & mount::ATIME_MASK;
+    let leaf = mount::NOATIME | mount::STRICTATIME;
     if atime == 0
         || atime == leaf
-        || atime == mount_abi::MOUNT_ATTR_NOATIME
-        || atime == mount_abi::MOUNT_ATTR_STRICTATIME
-        || atime == mount_abi::MOUNT_ATTR_ATIME
+        || atime == mount::NOATIME
+        || atime == mount::STRICTATIME
+        || atime == mount::ATIME_MASK
     {
         Ok(())
     } else {
-        Err(KernelError::Abi(Errno::EINVAL))
+        Err(KernelError::InvalidArgument)
     }
 }
 
-/// Validate a single `MOUNT_ATTR_*` attribute mask.
+/// Validate a single neutral mount attribute mask.
 ///
-/// Unknown bits and `MOUNT_ATTR_IDMAP` fail with `EINVAL`; mutually exclusive
-/// atime values likewise fail with `EINVAL`.
+/// Unknown bits and `IDMAP` fail with `InvalidArgument`; mutually exclusive
+/// atime values likewise fail with `InvalidArgument`.
 pub fn validate_mount_attrs(attrs: u32) -> KernelResult<()> {
     if attrs & !SUPPORTED_ATTRS != 0 {
-        return Err(KernelError::Abi(Errno::EINVAL));
+        return Err(KernelError::InvalidArgument);
     }
     validate_set_atime(attrs)
 }
 
-/// Translate a `fsmount(2)` attribute mask into internal mount flags.
+/// Translate a neutral mount attribute mask into internal mount flags.
 ///
-/// The absence of `NOATIME`/`STRICTATIME` selects `RELATIME`, matching the
-/// kernel's existing `mount_flags_from_attr` behavior.
+/// The absence of `NOATIME`/`STRICTATIME` selects `RELATIME`.
 pub fn flags_from_mount_attrs(attrs: u32) -> KernelResult<MountFlags> {
     validate_mount_attrs(attrs)?;
     let mut flags = MountFlags::empty();
-    if attrs & mount_abi::MOUNT_ATTR_RDONLY != 0 {
+    if attrs & mount::RDONLY != 0 {
         flags |= MountFlags::RDONLY;
     }
-    if attrs & mount_abi::MOUNT_ATTR_NOSUID != 0 {
+    if attrs & mount::NOSUID != 0 {
         flags |= MountFlags::NOSUID;
     }
-    if attrs & mount_abi::MOUNT_ATTR_NODEV != 0 {
+    if attrs & mount::NODEV != 0 {
         flags |= MountFlags::NODEV;
     }
-    if attrs & mount_abi::MOUNT_ATTR_NOEXEC != 0 {
+    if attrs & mount::NOEXEC != 0 {
         flags |= MountFlags::NOEXEC;
     }
-    if attrs & mount_abi::MOUNT_ATTR_NODIRATIME != 0 {
+    if attrs & mount::NODIRATIME != 0 {
         flags |= MountFlags::NODIRATIME;
     }
-    if attrs & mount_abi::MOUNT_ATTR_NOATIME != 0 {
+    if attrs & mount::NOATIME != 0 {
         flags |= MountFlags::NOATIME;
-    } else if attrs & mount_abi::MOUNT_ATTR_STRICTATIME == 0 {
+    } else if attrs & mount::STRICTATIME == 0 {
         flags |= MountFlags::RELATIME;
+    }
+    if attrs & mount::NOSYMFOLLOW != 0 {
+        flags |= MountFlags::NOSYMFOLLOW;
     }
     Ok(flags)
 }
 
-/// Requested attribute delta for `mount_setattr(2)`.
+/// Requested attribute delta for a mount attribute update.
 ///
-/// `set` and `clear` carry the same `MOUNT_ATTR_*` bit values; the two masks
-/// must be disjoint. Setting `MOUNT_ATTR_NOATIME` or `MOUNT_ATTR_STRICTATIME`
-/// selects that atime mode; clearing any atime bit resets the mount to
-/// `RELATIME` unless `set` also chooses a mode. `NOATIME` and `STRICTATIME`
-/// cannot be combined in `set`.
+/// `set` and `clear` carry the same neutral mount attribute bit values; the
+/// two masks must be disjoint. Setting `NOATIME` or `STRICTATIME` selects that
+/// atime mode; clearing any atime bit resets the mount to `RELATIME` unless
+/// `set` also chooses a mode. `NOATIME` and `STRICTATIME` cannot be combined
+/// in `set`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MountAttrUpdate {
     pub set: u32,
@@ -110,10 +106,10 @@ impl MountAttrUpdate {
     /// Validate the update masks.
     pub fn validate(self) -> KernelResult<()> {
         if self.set & self.clear != 0 {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         if (self.set | self.clear) & !SUPPORTED_ATTRS != 0 {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         validate_set_atime(self.set)?;
         validate_clear_atime(self.clear)
@@ -126,7 +122,7 @@ impl MountAttrUpdate {
     }
 }
 
-/// Apply a `mount_setattr(2)` attribute update to `current`.
+/// Apply a mount attribute update to `current`.
 pub fn apply_mount_attr_update(
     current: MountFlags,
     set: u32,
@@ -137,11 +133,12 @@ pub fn apply_mount_attr_update(
 
     let mut clear_flags = MountFlags::empty();
     for (attr, flag) in [
-        (mount_abi::MOUNT_ATTR_RDONLY, MountFlags::RDONLY),
-        (mount_abi::MOUNT_ATTR_NOSUID, MountFlags::NOSUID),
-        (mount_abi::MOUNT_ATTR_NODEV, MountFlags::NODEV),
-        (mount_abi::MOUNT_ATTR_NOEXEC, MountFlags::NOEXEC),
-        (mount_abi::MOUNT_ATTR_NODIRATIME, MountFlags::NODIRATIME),
+        (mount::RDONLY, MountFlags::RDONLY),
+        (mount::NOSUID, MountFlags::NOSUID),
+        (mount::NODEV, MountFlags::NODEV),
+        (mount::NOEXEC, MountFlags::NOEXEC),
+        (mount::NODIRATIME, MountFlags::NODIRATIME),
+        (mount::NOSYMFOLLOW, MountFlags::NOSYMFOLLOW),
     ] {
         if clear & attr != 0 {
             clear_flags |= flag;
@@ -149,26 +146,27 @@ pub fn apply_mount_attr_update(
     }
     let mut next = current.without(clear_flags);
 
-    if clear & mount_abi::MOUNT_ATTR_ATIME != 0 {
+    if clear & mount::ATIME_MASK != 0 {
         next = next
             .without(MountFlags::NOATIME | MountFlags::RELATIME)
             .union(MountFlags::RELATIME);
     }
-    if set & mount_abi::MOUNT_ATTR_NOATIME != 0 {
+    if set & mount::NOATIME != 0 {
         next = next
             .without(MountFlags::RELATIME | MountFlags::NOATIME)
             .union(MountFlags::NOATIME);
-    } else if set & mount_abi::MOUNT_ATTR_STRICTATIME != 0 {
+    } else if set & mount::STRICTATIME != 0 {
         next = next.without(MountFlags::RELATIME | MountFlags::NOATIME);
     }
 
     let mut set_flags = MountFlags::empty();
     for (attr, flag) in [
-        (mount_abi::MOUNT_ATTR_RDONLY, MountFlags::RDONLY),
-        (mount_abi::MOUNT_ATTR_NOSUID, MountFlags::NOSUID),
-        (mount_abi::MOUNT_ATTR_NODEV, MountFlags::NODEV),
-        (mount_abi::MOUNT_ATTR_NOEXEC, MountFlags::NOEXEC),
-        (mount_abi::MOUNT_ATTR_NODIRATIME, MountFlags::NODIRATIME),
+        (mount::RDONLY, MountFlags::RDONLY),
+        (mount::NOSUID, MountFlags::NOSUID),
+        (mount::NODEV, MountFlags::NODEV),
+        (mount::NOEXEC, MountFlags::NOEXEC),
+        (mount::NODIRATIME, MountFlags::NODIRATIME),
+        (mount::NOSYMFOLLOW, MountFlags::NOSYMFOLLOW),
     ] {
         if set & attr != 0 {
             set_flags |= flag;
@@ -183,12 +181,12 @@ mod tests {
 
     #[test]
     fn attrs_translate_to_mount_flags() {
-        let attrs = mount_abi::MOUNT_ATTR_RDONLY
-            | mount_abi::MOUNT_ATTR_NOSUID
-            | mount_abi::MOUNT_ATTR_NODEV
-            | mount_abi::MOUNT_ATTR_NOEXEC
-            | mount_abi::MOUNT_ATTR_NOATIME
-            | mount_abi::MOUNT_ATTR_NODIRATIME;
+        let attrs = mount::RDONLY
+            | mount::NOSUID
+            | mount::NODEV
+            | mount::NOEXEC
+            | mount::NOATIME
+            | mount::NODIRATIME;
         let flags = flags_from_mount_attrs(attrs).unwrap();
         assert_eq!(
             flags,
@@ -201,23 +199,26 @@ mod tests {
         );
         assert_eq!(flags_from_mount_attrs(0).unwrap(), MountFlags::RELATIME);
         assert_eq!(
-            flags_from_mount_attrs(mount_abi::MOUNT_ATTR_STRICTATIME).unwrap(),
+            flags_from_mount_attrs(mount::STRICTATIME).unwrap(),
             MountFlags::empty()
         );
-        assert!(flags_from_mount_attrs(mount_abi::MOUNT_ATTR_NOSYMFOLLOW).is_ok());
+        assert_eq!(
+            flags_from_mount_attrs(mount::NOSYMFOLLOW).unwrap(),
+            MountFlags::RELATIME | MountFlags::NOSYMFOLLOW
+        );
     }
 
     #[test]
     fn invalid_attributes_are_rejected() {
         for attrs in [
-            mount_abi::MOUNT_ATTR_IDMAP,
+            mount::IDMAP,
             0x100,
-            mount_abi::MOUNT_ATTR_NOATIME | mount_abi::MOUNT_ATTR_STRICTATIME,
+            mount::NOATIME | mount::STRICTATIME,
             0x40,
         ] {
             assert_eq!(
                 flags_from_mount_attrs(attrs).err(),
-                Some(KernelError::Abi(Errno::EINVAL)),
+                Some(KernelError::InvalidArgument),
                 "{attrs:#x}"
             );
         }
@@ -226,10 +227,7 @@ mod tests {
     #[test]
     fn update_sets_and_clears_attributes() {
         let current = MountFlags::NOEXEC | MountFlags::MANDLOCK | MountFlags::RELATIME;
-        let update = MountAttrUpdate::new(
-            mount_abi::MOUNT_ATTR_RDONLY | mount_abi::MOUNT_ATTR_NODEV,
-            mount_abi::MOUNT_ATTR_NOEXEC,
-        );
+        let update = MountAttrUpdate::new(mount::RDONLY | mount::NODEV, mount::NOEXEC);
         let next = update.apply(current).unwrap();
         assert!(next.contains(MountFlags::RDONLY));
         assert!(next.contains(MountFlags::NODEV));
@@ -238,46 +236,70 @@ mod tests {
         assert!(next.contains(MountFlags::RELATIME));
         assert_eq!(update.validate(), Ok(()));
         assert_eq!(
-            MountAttrUpdate::new(mount_abi::MOUNT_ATTR_RDONLY, mount_abi::MOUNT_ATTR_RDONLY)
+            MountAttrUpdate::new(mount::RDONLY, mount::RDONLY)
                 .apply(current)
                 .err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            Some(KernelError::InvalidArgument)
         );
         assert_eq!(
             MountAttrUpdate::new(0x8000, 0).apply(current).err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            Some(KernelError::InvalidArgument)
         );
+    }
+
+    #[test]
+    fn supported_attrs_preserve_neutral_mask() {
+        assert_eq!(mount::ATIME_MASK, 0x70);
+        assert_eq!(
+            SUPPORTED_ATTRS,
+            mount::RDONLY
+                | mount::NOSUID
+                | mount::NODEV
+                | mount::NOEXEC
+                | mount::ATIME_MASK
+                | mount::NODIRATIME
+                | mount::NOSYMFOLLOW
+        );
+        assert_eq!(mount::SUPPORTED, SUPPORTED_ATTRS);
+        assert_eq!(SUPPORTED_ATTRS & mount::IDMAP, 0);
     }
 
     #[test]
     fn atime_modes_set_and_clear() {
         let relatime = MountFlags::RELATIME;
-        let noatime = MountAttrUpdate::new(mount_abi::MOUNT_ATTR_NOATIME, 0)
+        let noatime = MountAttrUpdate::new(mount::NOATIME, 0)
             .apply(relatime)
             .unwrap();
         assert!(noatime.contains(MountFlags::NOATIME));
         assert!(!noatime.contains(MountFlags::RELATIME));
 
-        let strict = MountAttrUpdate::new(mount_abi::MOUNT_ATTR_STRICTATIME, 0)
+        let strict = MountAttrUpdate::new(mount::STRICTATIME, 0)
             .apply(noatime)
             .unwrap();
         assert!(!strict.contains(MountFlags::NOATIME));
         assert!(!strict.contains(MountFlags::RELATIME));
 
-        let back_relatime = MountAttrUpdate::new(0, mount_abi::MOUNT_ATTR_ATIME)
+        let back_relatime = MountAttrUpdate::new(0, mount::ATIME_MASK)
             .apply(strict)
             .unwrap();
         assert!(back_relatime.contains(MountFlags::RELATIME));
         assert!(!back_relatime.contains(MountFlags::NOATIME));
 
         assert_eq!(
-            MountAttrUpdate::new(
-                mount_abi::MOUNT_ATTR_NOATIME | mount_abi::MOUNT_ATTR_STRICTATIME,
-                0
-            )
-            .validate()
-            .err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            MountAttrUpdate::new(mount::NOATIME | mount::STRICTATIME, 0)
+                .validate()
+                .err(),
+            Some(KernelError::InvalidArgument)
         );
+
+        let symfollow = MountAttrUpdate::new(mount::NOSYMFOLLOW, 0)
+            .apply(relatime)
+            .unwrap();
+        assert!(symfollow.contains(MountFlags::NOSYMFOLLOW));
+        let sym_nofollow = MountAttrUpdate::new(0, mount::NOSYMFOLLOW)
+            .apply(symfollow)
+            .unwrap();
+        assert!(!sym_nofollow.contains(MountFlags::NOSYMFOLLOW));
+        assert!(sym_nofollow.contains(MountFlags::RELATIME));
     }
 }

@@ -55,7 +55,7 @@ fn symlink_loop_returns_eloop() {
 
     assert_eq!(
         vfs.resolve("/a/one").err().unwrap(),
-        KernelError::Abi(Errno::ELOOP)
+        KernelError::SymlinkLoop
     );
     assert_eq!(
         vfs.resolve_nofollow("/a/one").unwrap().file_type(),
@@ -95,7 +95,7 @@ fn symlink_chain_limit_is_forty() {
     }
     assert_eq!(
         vfs.resolve("/chain2/l0").err().unwrap(),
-        KernelError::Abi(Errno::ELOOP)
+        KernelError::SymlinkLoop
     );
 }
 
@@ -200,7 +200,7 @@ fn snapshot_walk_anchors_absolute_links_at_mount_target() {
     );
     assert_eq!(
         walk_mount(&mount, "/usr/lib").err().unwrap(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
 }
 
@@ -358,10 +358,10 @@ fn file_symlink_traversal_is_enotdir() {
 
     assert_eq!(
         vfs.resolve("/link/..").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
     assert_eq!(
         vfs.resolve("/file/.").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
 }

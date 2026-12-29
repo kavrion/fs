@@ -9,8 +9,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::path;
@@ -22,7 +21,7 @@ use super::{COPY_CHUNK, OverlayInode, optional_lookup, whiteout_for};
 /// preservando metadatos, y cachea el nuevo inodo.
 pub(super) fn copy_up(node: &OverlayInode) -> KernelResult<InodeRef> {
     if node.readonly {
-        return Err(KernelError::Abi(Errno::EROFS));
+        return Err(KernelError::ReadOnlyFilesystem);
     }
     if let Some(upper) = node.upper() {
         return Ok(upper);
@@ -32,7 +31,7 @@ pub(super) fn copy_up(node: &OverlayInode) -> KernelResult<InodeRef> {
     };
     let kind = lower.file_type();
     if kind.is_dir() {
-        return Err(KernelError::Abi(Errno::EISDIR));
+        return Err(KernelError::IsADirectory);
     }
     if !matches!(kind, FileType::File | FileType::Symlink) {
         return Err(KernelError::NotSupported);
@@ -48,7 +47,7 @@ pub(super) fn copy_up(node: &OverlayInode) -> KernelResult<InodeRef> {
     }
     if let Some(existing) = optional_lookup(&parent_upper, &node.name)? {
         if existing.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         *node.upper.lock() = Some(Arc::clone(&existing));
         return Ok(existing);

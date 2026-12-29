@@ -4,26 +4,27 @@ Capa de ficheros del kernel: objetos del VFS, resolución de paths, tabla de
 montajes y drivers de filesystem. Es la base sobre la que `kernel` monta `/`,
 `/dev`, `/proc`, `/mnt` y `/overlay`, e integra ext4 RO/RW de `libs/ext4-ro`.
 
-Estado: VFS, paths, montajes, tmpfs, `CpioFs`, ext4 RO/RW (metadatos, xattrs y
-`mknod` persistentes vía `ext4-ro`), vfat FAT12/16/32 read-write con LFN
-UTF-16LE, devpts sobre la capa PTY, 9P2000.L read-write, overlay read/write,
-cgroup2 (`memory.*`/`pids.*`) y devtmpfs con symlinks dinámicos y alias `tty0`
-de consola implementados; btrfs en sonda; `sysfs`
-publica tty/block/net/input/tpm con symlinks de clase, `net` e `input` desde
-registros vivos con hook (`lo`/`eth0` con `ifindex`/`iflink`/`flags`/`mtu`/
-`address`/`operstate`/`carrier`/`speed` y `event0..eventN` con capacidades
-`ev`/`key`/`rel`/`abs`/`msc`/`sw`/`led`/`snd`, `id/*` y `uevent`), los cinco
-tty del replay, el mapa `/sys/dev` y `uevent` escribible con hook de
-re-emisión; procfs expone `/proc/<pid>/ns/{mnt,uts}` y readlink de
-`/proc/<pid>/exe` relativo al root lógico del proceso. `shared_writable` permite
-mapeos `MAP_SHARED` escribibles en tmpfs con writeback al inodo. `readdir_cached`
-comparte listados inmutables en ext4/tmpfs y `getdents` los empaqueta sin
-reconstruirlos en cada llamada. Lectores ISO9660 (Rock Ridge/Joliet) y
-SquashFS (gzip/LZ4) y dispositivos loop (`/dev/loop-control`, `LOOP_SET_FD`,
-etc.) permiten al live montar su propio medio con el kernel Kavrion; ext4
-soporta ACL POSIX en xattrs, escritura diferida con volcado al soltar el último
-inodo y rutas rápidas de creación en directorios grandes. 401 tests de host.
-La ISO live y el sistema instalado arrancan ambos con Kavrion.
+Estado (2026-12-29): VFS, paths, montajes, tmpfs, `CpioFs`, ext4 RO/RW
+(metadatos, xattrs y `mknod` persistentes vía `ext4-ro`), vfat FAT12/16/32
+read-write con LFN UTF-16LE, 9P2000.L read-write, overlay read/write, ISO9660
+(Rock Ridge/Joliet), SquashFS (gzip/LZ4), btrfs en sonda y particiones
+implementados. **Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts`
+y `/dev/kmsg` se movieron a `repos/abi-linux/src/linux_views/`** y se instalan
+por hooks (`abi_linux::linux_views::install()`): `kernel-fs` conserva
+contenedores VFS neutrales, hooks (`set_root_hook`, `ProcIdentity`/
+`set_proc_identity`, `DevPtsConventions`, `StaticLink`, `DevCatalog`, snapshots
+sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos neutrales
+(`sysfs/fallback.rs`, `devfs/catalog.rs`). `vfs::init` ya no monta
+ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo tmpfs/DevFs neutral); los tests de vistas
+Linux (130+) se movieron a `abi-linux`. `MountFlags` es neutral e incluye
+`NOSYMFOLLOW`; la decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at`
+vive en `abi-linux/src/dispatch/fs/`, y `dev_t` neutral en
+`kernel_fs::vfs::{device_number,device_parts}`. `shared_writable` permite
+mapeos `MAP_SHARED` escribibles en tmpfs con writeback al inodo;
+`readdir_cached` comparte listados inmutables en ext4/tmpfs; ext4 soporta ACL
+POSIX en xattrs, escritura diferida con volcado al soltar el último inodo y
+rutas rápidas de creación en directorios grandes. **280 tests de host**. La ISO
+live y el sistema instalado arrancan ambos con Kavrion.
 
 | Página | Contenido |
 |---|---|

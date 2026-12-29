@@ -6,17 +6,15 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::vfs::{FileType, Inode, InodeRef, S_IFBLK};
 
-use super::{
-    BLOCK_MAJOR, BLOCK_PERMISSIONS, DeviceMeta, FIRST_BLOCK_INO, MAX_BLOCK_NAME_LEN, links, nodes,
-};
+use super::catalog;
+use super::{DeviceMeta, FIRST_BLOCK_INO, MAX_BLOCK_NAME_LEN, links, nodes};
 
 /// One registered block device.
 #[derive(Clone)]
@@ -37,8 +35,8 @@ static NEXT_BLOCK_INO: AtomicU64 = AtomicU64::new(FIRST_BLOCK_INO);
 ///
 /// El nodo es visible desde cualquier montaje de [`crate::DevFs`], incluidos
 /// los creados antes de esta llamada. `size_bytes` se publica en `stat` y
-/// acota las lecturas cuando no es cero; `read_only` elige `EROFS` (`true`) o
-/// `EOPNOTSUPP` (`false`) para las escrituras. Un nombre inválido devuelve
+/// acota las lecturas cuando no es cero; `read_only` elige `ReadOnlyFilesystem` (`true`) o
+/// `OperationNotSupported` (`false`) para las escrituras. Un nombre inválido devuelve
 /// [`KernelError::InvalidArgument`] y un duplicado, un nombre de nodo fijo o
 /// una colisión con un nodo de caracteres o un symlink devuelve
 /// [`KernelError::AlreadyExists`].
@@ -66,7 +64,9 @@ pub fn register_block_device(
         String::from(name),
         BlockEntry {
             ino,
-            meta: Arc::new(DeviceMeta::new(Mode::new(S_IFBLK | BLOCK_PERMISSIONS))),
+            meta: Arc::new(DeviceMeta::new(Mode::new(
+                S_IFBLK | catalog::catalog().block_permissions,
+            ))),
             device,
             size_bytes,
             read_only,
@@ -127,7 +127,7 @@ pub fn block_device_numbers(name: &str) -> Option<(u32, u32)> {
         .keys()
         .position(|key| key == name)
         .and_then(|index| u32::try_from(index).ok())
-        .map(|minor| (BLOCK_MAJOR, minor))
+        .map(|minor| (catalog::catalog().block_major, minor))
 }
 
 /// Declared size in bytes of a registered block device.
@@ -241,40 +241,109 @@ impl Inode for BlockInode {
             return Ok(0);
         }
         let length = buffer.len() as u64;
-        if !offset.is_multiple_of(SECTOR_SIZE) || !length.is_multiple_of(SECTOR_SIZE) {
-            return Err(KernelError::InvalidArgument);
-        }
         let end = offset
             .checked_add(length)
             .ok_or(KernelError::InvalidArgument)?;
         if self.size_bytes != 0 && end > self.size_bytes {
             return Err(KernelError::InvalidArgument);
         }
-        // `read_sectors` supports devices whose logical block exceeds 512
-        // bytes and forwards the I/O to `read_blocks`.
-        crate::block::read_sectors(self.device.as_ref(), offset / SECTOR_SIZE, buffer)?;
+        if offset.is_multiple_of(SECTOR_SIZE) && length.is_multiple_of(SECTOR_SIZE) {
+            // `read_sectors` supports devices whose logical block exceeds 512
+            // bytes and forwards the I/O to `read_blocks`.
+            crate::block::read_sectors(self.device.as_ref(), offset / SECTOR_SIZE, buffer)?;
+            return Ok(buffer.len());
+        }
+        // Linux block-device reads accept arbitrary offsets and lengths;
+        // read the covering 512-byte sectors and slice the requested range.
+        let first = offset / SECTOR_SIZE;
+        let last = (end - 1) / SECTOR_SIZE;
+        let count = usize::try_from(last - first + 1).map_err(|_| KernelError::InvalidArgument)?;
+        let bytes = count
+            .checked_mul(SECTOR_SIZE as usize)
+            .ok_or(KernelError::InvalidArgument)?;
+        let mut scratch = Vec::new();
+        scratch
+            .try_reserve_exact(bytes)
+            .map_err(|_| KernelError::NoMemory)?;
+        scratch.resize(bytes, 0);
+        crate::block::read_sectors(self.device.as_ref(), first, &mut scratch)?;
+        let within =
+            usize::try_from(offset % SECTOR_SIZE).map_err(|_| KernelError::InvalidArgument)?;
+        let source = scratch
+            .get(within..within + buffer.len())
+            .ok_or(KernelError::Corrupted)?;
+        buffer.copy_from_slice(source);
         Ok(buffer.len())
     }
 
     fn write(&self, offset: u64, data: &[u8]) -> KernelResult<usize> {
         if self.read_only || !self.device.is_writable() {
-            return Err(KernelError::Abi(Errno::EROFS));
+            return Err(KernelError::ReadOnlyFilesystem);
         }
         if data.is_empty() {
             return Ok(0);
         }
         let length = data.len() as u64;
-        if !offset.is_multiple_of(SECTOR_SIZE) || !length.is_multiple_of(SECTOR_SIZE) {
-            return Err(KernelError::InvalidArgument);
-        }
         let end = offset
             .checked_add(length)
             .ok_or(KernelError::InvalidArgument)?;
         if self.size_bytes != 0 && end > self.size_bytes {
             return Err(KernelError::InvalidArgument);
         }
-        crate::block::write_sectors(self.device.as_ref(), offset / SECTOR_SIZE, data)?;
-        Ok(data.len())
+        if offset.is_multiple_of(SECTOR_SIZE) && length.is_multiple_of(SECTOR_SIZE) {
+            crate::block::write_sectors(self.device.as_ref(), offset / SECTOR_SIZE, data)?;
+            return Ok(data.len());
+        }
+        // Unaligned block-device writes are read-modify-write of the boundary
+        // sectors, matching Linux's buffered block-device semantics (tools such
+        // as tune2fs and resize2fs update individual superblock fields). Any
+        // full sectors between the two boundary fragments are written as one
+        // contiguous request instead of one 512-byte transaction per sector.
+        let sector = SECTOR_SIZE as usize;
+        let len = data.len();
+        let mut done = 0usize;
+        let mut cursor = offset;
+        if !cursor.is_multiple_of(SECTOR_SIZE) {
+            let block = cursor / SECTOR_SIZE;
+            let within = (cursor % SECTOR_SIZE) as usize;
+            let chunk = core::cmp::min(len, sector - within);
+            let mut scratch = Vec::new();
+            scratch
+                .try_reserve_exact(sector)
+                .map_err(|_| KernelError::NoMemory)?;
+            scratch.resize(sector, 0);
+            crate::block::read_sectors(self.device.as_ref(), block, &mut scratch)?;
+            scratch[within..within + chunk].copy_from_slice(&data[..chunk]);
+            crate::block::write_sectors(self.device.as_ref(), block, &scratch)?;
+            done = chunk;
+            cursor += chunk as u64;
+        }
+        let remaining = len - done;
+        let full_sectors = remaining / sector;
+        if full_sectors > 0 {
+            let bytes = full_sectors * sector;
+            crate::block::write_sectors(
+                self.device.as_ref(),
+                cursor / SECTOR_SIZE,
+                &data[done..done + bytes],
+            )?;
+            done += bytes;
+            cursor += bytes as u64;
+        }
+        if done < len {
+            let block = cursor / SECTOR_SIZE;
+            let within = (cursor % SECTOR_SIZE) as usize;
+            let chunk = len - done;
+            let mut scratch = Vec::new();
+            scratch
+                .try_reserve_exact(sector)
+                .map_err(|_| KernelError::NoMemory)?;
+            scratch.resize(sector, 0);
+            crate::block::read_sectors(self.device.as_ref(), block, &mut scratch)?;
+            scratch[within..within + chunk].copy_from_slice(&data[done..done + chunk]);
+            crate::block::write_sectors(self.device.as_ref(), block, &scratch)?;
+        }
+        Ok(len)
     }
 
     fn sync(&self) -> KernelResult<()> {
@@ -282,6 +351,6 @@ impl Inode for BlockInode {
     }
 
     fn truncate(&self, _size: u64) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EROFS))
+        Err(KernelError::ReadOnlyFilesystem)
     }
 }

@@ -1,4 +1,4 @@
-//! Detached mount trees for the new mount API (`open_tree`).
+//! Detached mount trees for the mount-tree API.
 //!
 //! A [`DetachedMountTree`] owns an isolated copy of a mount subtree whose root
 //! is anchored at `/` and whose descendants keep relative paths such as
@@ -17,13 +17,13 @@ use crate::vfs::{InodeRef, walk_path};
 
 use super::{MountNamespace, MountPoint, normalize_target, path_covers};
 
-/// Result of `open_tree(2)`: either a reference to the covering mount or a
-/// detached clone tree.
+/// Result of opening a mount tree: either a reference to the covering mount
+/// or a detached clone tree.
 #[derive(Clone)]
 pub enum OpenTree {
-    /// `open_tree` without `OPEN_TREE_CLONE`: the mount covering the path.
+    /// Reference result without cloning: the mount covering the path.
     Reference(MountPoint),
-    /// `open_tree` with `OPEN_TREE_CLONE` (and optional `AT_RECURSIVE`).
+    /// Cloned result with optional recursive descendants.
     Detached(DetachedMountTree),
 }
 
@@ -63,10 +63,9 @@ impl DetachedMountTree {
 impl MountNamespace {
     /// Clone the mount subtree containing `target` into a detached tree.
     ///
-    /// This is the `open_tree(OPEN_TREE_CLONE)` operation. Without
-    /// `recursive`, only the mount covering `target` is copied; with it, all
-    /// mounts below that mount target are copied and their targets are
-    /// rebased under `/`. Every copied entry gets a fresh mount ID.
+    /// Without `recursive`, only the mount covering `target` is copied; with
+    /// it, all mounts below that mount target are copied and their targets
+    /// are rebased under `/`. Every copied entry gets a fresh mount ID.
     pub fn clone_mount_tree(
         &self,
         target: &str,
@@ -79,8 +78,8 @@ impl MountNamespace {
             .ok_or(KernelError::NotFound)?;
         let mut mounts = Vec::new();
         // A cloned tree is rooted at the resolved target path, not at the
-        // covering mount's root: `open_tree(OPEN_TREE_CLONE)` on a
-        // subdirectory must expose that subdirectory as `/`.
+        // covering mount's root: cloning a subdirectory must expose that
+        // subdirectory as `/`.
         mounts.push(MountPoint::new(
             "/",
             target_inode,
@@ -110,7 +109,7 @@ impl MountNamespace {
         Ok(DetachedMountTree { mounts })
     }
 
-    /// `open_tree(2)` helper: reference the covering mount or clone it detached.
+    /// Open a mount tree: reference the covering mount or clone it detached.
     pub fn open_tree(&self, target: &str, clone: bool, recursive: bool) -> KernelResult<OpenTree> {
         if clone {
             return self

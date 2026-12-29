@@ -9,7 +9,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 /// Maximum path length accepted from userspace (`PATH_MAX`).
@@ -36,7 +35,7 @@ pub fn normalize(path: &str) -> KernelResult<String> {
         return Err(KernelError::InvalidArgument);
     }
     if path.len() > MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if path.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -64,7 +63,7 @@ pub fn normalize(path: &str) -> KernelResult<String> {
             },
             _ => {
                 if component.len() > MAX_NAME_LEN {
-                    return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+                    return Err(KernelError::NameTooLong);
                 }
                 parts.push(component);
             }
@@ -72,7 +71,7 @@ pub fn normalize(path: &str) -> KernelResult<String> {
     }
 
     if parts.len() > MAX_DEPTH {
-        return Err(KernelError::Abi(Errno::ELOOP));
+        return Err(KernelError::SymlinkLoop);
     }
 
     let mut out = String::with_capacity(path.len());
@@ -173,7 +172,7 @@ pub fn join_raw(cwd: &str, path: &str) -> KernelResult<String> {
         return Err(KernelError::InvalidArgument);
     }
     if path.len() > MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if path.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -219,7 +218,7 @@ pub fn validate_name(name: &str) -> KernelResult<()> {
         return Err(KernelError::InvalidArgument);
     }
     if name.len() > MAX_NAME_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if name.contains('/') || name.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -267,11 +266,11 @@ mod tests {
         );
         assert_eq!(
             normalize(&"a".repeat(300)).unwrap_err(),
-            KernelError::Abi(Errno::ENAMETOOLONG)
+            KernelError::NameTooLong
         );
         assert_eq!(
             normalize(&format!("/{}", "a/".repeat(MAX_DEPTH + 1))).unwrap_err(),
-            KernelError::Abi(Errno::ELOOP)
+            KernelError::SymlinkLoop
         );
     }
 

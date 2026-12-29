@@ -3,16 +3,15 @@
 //! The kernel drives these helpers with the caller's filesystem IDs, effective
 //! capability mask and supplementary groups. Legacy paths that have no process
 //! credential use [`Credentials::root`], which preserves the historical
-//! "always allowed" behavior while still applying the Linux rule that a
-//! directory needs at least one execute bit before even root may search it.
+//! "always allowed" behavior while still requiring at least one execute bit
+//! before directory search is granted.
 
-use kernel_abi::Errno;
-use kernel_abi::caps::{CAP_DAC_OVERRIDE, CAP_DAC_READ_SEARCH, CAP_FOWNER, CAP_LAST_CAP};
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::types::Mode;
+use kavrion_abi::caps::{DAC_OVERRIDE, DAC_READ_SEARCH, FOWNER, LAST_CAP};
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::types::Mode;
 use kernel_core::{KernelError, KernelResult};
 
-pub use kernel_abi::flags::AccessMode;
+pub use kavrion_abi::flags::AccessMode;
 
 use super::node::{Inode, S_IFDIR, S_IFMT};
 
@@ -22,18 +21,18 @@ use super::node::{Inode, S_IFDIR, S_IFMT};
 /// callers with a longer list must reject it before converting.
 pub const MAX_GROUPS: usize = 32;
 
-/// Bit mask with every capability known by the ABI, `(1 << (CAP_LAST_CAP + 1)) - 1`.
-pub const ALL_CAPABILITIES: u64 = (1u64 << (CAP_LAST_CAP + 1)) - 1;
+/// Bit mask with every capability known by the core, `(1 << (LAST_CAP + 1)) - 1`.
+pub const ALL_CAPABILITIES: u64 = (1u64 << (LAST_CAP + 1)) - 1;
 
 /// Permission bits used by sticky-bit directories (`S_ISVTX`).
 pub const S_ISVTX: u32 = 0o1000;
 
 /// Filesystem identity and effective capabilities of a caller.
 ///
-/// `uid` and `gid` are the filesystem IDs (`fsuid`/`fsgid` in Linux terms)
-/// used for owner and group matching; `capabilities` is a bit mask indexed by
-/// the Linux capability numbers in [`kernel_abi::caps`]. `uid == 0` also gets
-/// the conventional root shortcuts for read, write and directory search.
+/// `uid` and `gid` are the filesystem IDs used for owner and group matching;
+/// `capabilities` is a bit mask indexed by the neutral capability numbers in
+/// [`kavrion_abi::caps`]. `uid == 0` also gets the conventional root
+/// shortcuts for read, write and directory search.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Credentials {
     /// Effective filesystem user ID.
@@ -79,11 +78,11 @@ impl Credentials {
 
     /// Attach supplementary groups.
     ///
-    /// More than [`MAX_GROUPS`] entries is rejected with `EINVAL` instead of
+    /// More than [`MAX_GROUPS`] entries is rejected with `InvalidArgument` instead of
     /// truncating the list.
     pub fn with_groups(mut self, groups: &[u32]) -> KernelResult<Self> {
         if groups.len() > MAX_GROUPS {
-            return Err(KernelError::Abi(Errno::EINVAL));
+            return Err(KernelError::InvalidArgument);
         }
         self.groups = [0; MAX_GROUPS];
         self.groups[..groups.len()].copy_from_slice(groups);
@@ -99,7 +98,7 @@ impl Credentials {
 
     /// Whether the effective capability mask contains `cap`.
     pub const fn has_cap(&self, cap: u32) -> bool {
-        cap <= CAP_LAST_CAP && (self.capabilities & (1u64 << cap)) != 0
+        cap <= LAST_CAP && (self.capabilities & (1u64 << cap)) != 0
     }
 
     /// Whether these credentials belong to the root user.
@@ -108,11 +107,11 @@ impl Credentials {
     }
 
     const fn dac_override(&self) -> bool {
-        self.is_root() || self.has_cap(CAP_DAC_OVERRIDE)
+        self.is_root() || self.has_cap(DAC_OVERRIDE)
     }
 
     const fn dac_read_search(&self) -> bool {
-        self.dac_override() || self.has_cap(CAP_DAC_READ_SEARCH)
+        self.dac_override() || self.has_cap(DAC_READ_SEARCH)
     }
 }
 
@@ -176,8 +175,8 @@ impl InodeMeta {
             return false;
         }
         if exec {
-            // Linux still requires at least one execute bit, including for
-            // directory search and for root/CAP_DAC_OVERRIDE.
+            // At least one execute bit is still required, including for
+            // directory search and for root/DAC_OVERRIDE.
             if mode & 0o111 == 0 {
                 return false;
             }
@@ -208,7 +207,7 @@ impl InodeMeta {
         self.capabilities_allow(creds, wanted)
     }
 
-    /// Check `access` and return `EACCES` on denial or `EINVAL` for bad bits.
+    /// Check `access` and return `PermissionDenied` on denial or `InvalidArgument` for bad bits.
     pub fn check_access(self, creds: &Credentials, access: AccessMode) -> KernelResult<()> {
         if access.bits() & !0o7 != 0 {
             return Err(KernelError::InvalidArgument);
@@ -216,11 +215,11 @@ impl InodeMeta {
         if self.may_access(creds, access) {
             Ok(())
         } else {
-            Err(KernelError::Abi(Errno::EACCES))
+            Err(KernelError::PermissionDenied)
         }
     }
 
-    /// Check the permission implied by `open(2)` flags, including `O_TRUNC`.
+    /// Check the permission implied by open flags, including truncation.
     pub fn check_open(self, creds: &Credentials, flags: OpenFlags) -> KernelResult<()> {
         let access = open_access_mode(flags)?;
         self.check_access(creds, access)
@@ -229,23 +228,23 @@ impl InodeMeta {
     /// Check creating a directory entry inside this directory (`W | X`).
     pub fn check_create(self, creds: &Credentials) -> KernelResult<()> {
         if !self.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         self.check_access(creds, AccessMode(AccessMode::WRITE.0 | AccessMode::EXEC.0))
     }
 
-    /// Check writing to this inode; directories fail with `EISDIR`.
+    /// Check writing to this inode; directories fail with `IsADirectory`.
     pub fn check_write(self, creds: &Credentials) -> KernelResult<()> {
         if self.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         self.check_access(creds, AccessMode::WRITE)
     }
 
-    /// Check truncating this inode; directories fail with `EISDIR`.
+    /// Check truncating this inode; directories fail with `IsADirectory`.
     pub fn check_truncate(self, creds: &Credentials) -> KernelResult<()> {
         if self.is_dir() {
-            return Err(KernelError::Abi(Errno::EISDIR));
+            return Err(KernelError::IsADirectory);
         }
         self.check_access(creds, AccessMode::WRITE)
     }
@@ -254,8 +253,8 @@ impl InodeMeta {
     /// directory.
     ///
     /// Without `S_ISVTX` this is always allowed. With it, only the owner of
-    /// the victim, the owner of the directory, root or `CAP_FOWNER` may delete
-    /// or rename the entry; other callers get `EPERM`.
+    /// the victim, the owner of the directory, root or `FOWNER` may delete
+    /// or rename the entry; other callers get `NotPermitted`.
     pub fn check_sticky_delete(self, victim_uid: u32, creds: &Credentials) -> KernelResult<()> {
         if self.mode.get() & S_ISVTX == 0 {
             return Ok(());
@@ -263,18 +262,18 @@ impl InodeMeta {
         if creds.uid == victim_uid
             || creds.uid == self.uid
             || creds.is_root()
-            || creds.has_cap(CAP_FOWNER)
+            || creds.has_cap(FOWNER)
         {
             return Ok(());
         }
-        Err(KernelError::Abi(Errno::EPERM))
+        Err(KernelError::NotPermitted)
     }
 
     /// Check deleting or renaming a child out of this directory: `W | X` plus
     /// the sticky-bit rule.
     pub fn check_delete(self, victim_uid: u32, creds: &Credentials) -> KernelResult<()> {
         if !self.is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         self.check_access(creds, AccessMode(AccessMode::WRITE.0 | AccessMode::EXEC.0))?;
         self.check_sticky_delete(victim_uid, creds)
@@ -295,10 +294,10 @@ impl InodeMeta {
     }
 }
 
-/// Translate `open(2)` access flags into the `R/W/X` bits checked by DAC.
+/// Translate open access flags into the `R/W/X` bits checked by DAC.
 ///
-/// `O_RDONLY`, `O_WRONLY` and `O_RDWR` map to `READ`, `WRITE` and
-/// `READ | WRITE`; `O_TRUNC` additionally requires write permission.
+/// `RDONLY`, `WRONLY` and `RDWR` map to `READ`, `WRITE` and
+/// `READ | WRITE`; `TRUNC` additionally requires write permission.
 pub fn open_access_mode(flags: OpenFlags) -> KernelResult<AccessMode> {
     let access = match flags.bits() & 0o3 {
         0 => AccessMode::READ.0,
@@ -406,7 +405,7 @@ mod tests {
             Credentials::new(1, 1, 0)
                 .with_groups(&[0; MAX_GROUPS + 1])
                 .err(),
-            Some(KernelError::Abi(Errno::EINVAL))
+            Some(KernelError::InvalidArgument)
         );
     }
 
@@ -414,8 +413,8 @@ mod tests {
     fn root_and_capabilities_bypass_dac() {
         let file = meta(0o100000, 1000, 1000);
         let root = Credentials::root();
-        let override_cap = Credentials::new(2000, 2000, 1u64 << CAP_DAC_OVERRIDE);
-        let read_search_cap = Credentials::new(2000, 2000, 1u64 << CAP_DAC_READ_SEARCH);
+        let override_cap = Credentials::new(2000, 2000, 1u64 << DAC_OVERRIDE);
+        let read_search_cap = Credentials::new(2000, 2000, 1u64 << DAC_READ_SEARCH);
         let none = Credentials::new(2000, 2000, 0);
 
         assert!(file.may_access(&root, AccessMode::READ));
@@ -426,7 +425,7 @@ mod tests {
         assert!(!file.may_access(&none, AccessMode::READ));
         assert_eq!(
             file.check_access(&none, AccessMode::READ).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert_eq!(
             file.check_access(&none, AccessMode(0o10)).err(),
@@ -442,8 +441,8 @@ mod tests {
         let file_zero = meta(0o100666, 0, 0);
         let file_owner_exec = meta(0o100100, 1000, 1000);
         let root = Credentials::root();
-        let override_cap = Credentials::new(2000, 2000, 1u64 << CAP_DAC_OVERRIDE);
-        let read_search_cap = Credentials::new(2000, 2000, 1u64 << CAP_DAC_READ_SEARCH);
+        let override_cap = Credentials::new(2000, 2000, 1u64 << DAC_OVERRIDE);
+        let read_search_cap = Credentials::new(2000, 2000, 1u64 << DAC_READ_SEARCH);
 
         assert!(!dir_zero.may_access(&root, AccessMode::EXEC));
         assert!(dir_other_search.may_access(&root, AccessMode::EXEC));
@@ -465,37 +464,37 @@ mod tests {
 
         assert_eq!(
             dir.check_create(&other).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert!(dir.check_create(&owner).is_ok());
         assert_eq!(
             file.check_write(&owner).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert_eq!(
             file.check_write(&other).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert_eq!(
             file.check_truncate(&owner).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert_eq!(
             dir.check_truncate(&owner).err(),
-            Some(KernelError::Abi(Errno::EISDIR))
+            Some(KernelError::IsADirectory)
         );
         let writable = meta(0o100600, 1000, 1000);
         assert!(writable.check_write(&owner).is_ok());
         assert!(writable.check_truncate(&owner).is_ok());
         assert_eq!(
             writable.check_write(&other).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
 
         assert!(file.check_open(&owner, OpenFlags::RDONLY).is_ok());
         assert_eq!(
             file.check_open(&owner, OpenFlags::RDWR).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
         assert!(
             meta(0o100600, 1000, 1000)
@@ -533,17 +532,17 @@ mod tests {
         let owner = Credentials::new(1000, 1000, 0);
         let victim_owner = Credentials::new(2000, 2000, 0);
         let stranger = Credentials::new(3000, 3000, 0);
-        let fowner = Credentials::new(3000, 3000, 1u64 << CAP_FOWNER);
+        let fowner = Credentials::new(3000, 3000, 1u64 << FOWNER);
         let root = Credentials::root();
 
-        // Directory owner and victim owner may delete; so do root and CAP_FOWNER.
+        // Directory owner and victim owner may delete; so do root and FOWNER.
         assert!(sticky.check_sticky_delete(2000, &owner).is_ok());
         assert!(sticky.check_sticky_delete(2000, &victim_owner).is_ok());
         assert!(sticky.check_sticky_delete(2000, &root).is_ok());
         assert!(sticky.check_sticky_delete(2000, &fowner).is_ok());
         assert_eq!(
             sticky.check_sticky_delete(2000, &stranger).err(),
-            Some(KernelError::Abi(Errno::EPERM))
+            Some(KernelError::NotPermitted)
         );
         // A non-sticky directory imposes no ownership restriction.
         assert!(
@@ -563,13 +562,13 @@ mod tests {
         assert!(check_rename(old_parent, 2000, new_parent, &owner).is_ok());
         assert_eq!(
             check_rename(old_parent, 2000, new_parent, &stranger).err(),
-            Some(KernelError::Abi(Errno::EPERM))
+            Some(KernelError::NotPermitted)
         );
         let open_old = meta(0o040777, 1000, 1000);
         let closed_new = meta(0o040700, 4000, 4000);
         assert_eq!(
             check_rename(open_old, 1000, closed_new, &stranger).err(),
-            Some(KernelError::Abi(Errno::EACCES))
+            Some(KernelError::PermissionDenied)
         );
     }
 }

@@ -5,10 +5,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::flags::OpenFlags;
-use kernel_abi::structs::Timespec;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::flags::OpenFlags;
+use kavrion_abi::types::Timespec;
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
@@ -157,7 +156,7 @@ pub trait Inode: Send + Sync {
     /// mappings.
     ///
     /// Returns `None` for nodes that must not be cached (for example device
-    /// nodes); mapping such a file is rejected with `EINVAL`.
+    /// nodes); mapping such a file is rejected with `InvalidArgument`.
     fn cache_id(&self) -> Option<CacheId> {
         None
     }
@@ -175,13 +174,13 @@ pub trait Inode: Send + Sync {
     ///
     /// Filesystems that keep regular-file data addressable through their
     /// `cache_id` and accept writeback of pinned page-cache pages on unmap and
-    /// `msync` return `true`; `tmpfs` opts in. The default preserves `EINVAL`
+    /// `msync` return `true`; `tmpfs` opts in. The default preserves `InvalidArgument`
     /// for writable shared file mappings of other inodes.
     fn shared_writable(&self) -> bool {
         false
     }
 
-    /// Linux `dev_t` numbers reported by `stat` for device nodes.
+    /// Packed device identifier reported by metadata queries for device nodes.
     fn rdev(&self) -> u64 {
         0
     }
@@ -260,7 +259,7 @@ pub trait Inode: Send + Sync {
         InodeMeta::new(self.mode(), self.uid(), self.gid()).may_access(creds, access)
     }
 
-    /// Check the permission implied by an `open(2)` access mode and `O_TRUNC`.
+    /// Check the permission implied by an open access mode and truncation.
     fn check_open(&self, creds: &Credentials, flags: OpenFlags) -> KernelResult<()> {
         InodeMeta::new(self.mode(), self.uid(), self.gid()).check_open(creds, flags)
     }
@@ -345,7 +344,7 @@ pub trait Inode: Send + Sync {
             && source_fs != parent_fs
         {
             let _ = self.put_child(old_name, source);
-            return Err(KernelError::Abi(Errno::EXDEV));
+            return Err(KernelError::CrossDeviceLink);
         }
         match new_parent.lookup(new_name) {
             Ok(existing) => {
@@ -422,15 +421,13 @@ pub trait Inode: Send + Sync {
     ///
     /// This is the mode-0 `fallocate(2)` contract. The default implementation
     /// extends through [`Self::truncate`] when the requested end is past the
-    /// current size, so filesystems with size limits keep their `EFBIG` /
-    /// `ENOSPC` behavior. Drivers with explicit allocation semantics override
+    /// current size, so filesystems with size limits keep their `FileTooLarge` /
+    /// `NoSpaceLeft` behavior. Drivers with explicit allocation semantics override
     /// it; `FALLOC_FL_KEEP_SIZE` and mode validation live in the caller.
     fn fallocate(&self, offset: u64, len: u64) -> KernelResult<()> {
-        let end = offset
-            .checked_add(len)
-            .ok_or(KernelError::Abi(Errno::EFBIG))?;
+        let end = offset.checked_add(len).ok_or(KernelError::FileTooLarge)?;
         if end > i64::MAX as u64 {
-            return Err(KernelError::Abi(Errno::EFBIG));
+            return Err(KernelError::FileTooLarge);
         }
         if end > self.size() {
             self.truncate(end)?;
@@ -453,29 +450,29 @@ pub trait Inode: Send + Sync {
 
     /// Read the extended attribute `name`.
     ///
-    /// Missing attributes return `ENODATA`; drivers that do not implement
-    /// extended attributes keep the default `EOPNOTSUPP`.
+    /// Missing attributes return `NoData`; drivers that do not implement
+    /// extended attributes keep the default `OperationNotSupported`.
     fn get_xattr(&self, _name: &str) -> KernelResult<Arc<[u8]>> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 
     /// Create or replace the extended attribute `name`.
     ///
-    /// `flags` carries the Linux `XATTR_CREATE`/`XATTR_REPLACE` bits.
+    /// `flags` carries the neutral `CREATE`/`REPLACE` attribute bits.
     fn set_xattr(&self, _name: &str, _value: &[u8], _flags: u32) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 
     /// List the extended attribute names of this inode.
     fn list_xattrs(&self) -> KernelResult<Vec<String>> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 
     /// Remove the extended attribute `name`.
     ///
-    /// A missing attribute returns `ENODATA`.
+    /// A missing attribute returns `NoData`.
     fn remove_xattr(&self, _name: &str) -> KernelResult<()> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! [`MountPoint`] is one mounted filesystem instance with a stable identity.
 //! [`MountNamespace`] owns a cloneable mount table and implements the mount
-//! operations (`mount`, bind, remount, move, umount, `MNT_DETACH`, mount
+//! operations (mount, bind, remount, move, unmount, detached unmount, mount
 //! attributes and detached trees); the VFS path resolver lives in
 //! [`crate::vfs`].
 
@@ -33,15 +33,14 @@ pub use tree::{DetachedMountTree, OpenTree};
 
 /// Next identity handed to a [`MountPoint`].
 ///
-/// IDs start at 1 because Linux reserves 0 as "no mount id". The counter is
-/// monotonic and never recycles an ID, so `STATX_MNT_ID` and
-/// `STATX_MNT_ID_UNIQUE` can report the same value (documented in
-/// `docs/tecnica/02-filesystems.md`).
+/// IDs start at 1 because 0 represents "no mount id". The counter is
+/// monotonic and never recycles an ID, so every ABI mount-id query can report
+/// the same stable value.
 static NEXT_MOUNT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Allocate a mount identity. Wrapping after 2^64 mounts is accepted; the
 /// probability is nil and the ID stays stable for the lifetime of the mount.
-/// Value 0 is skipped because Linux reserves it as "no mount id".
+/// Value 0 is skipped because it represents "no mount id".
 fn next_mount_id() -> u64 {
     loop {
         let id = NEXT_MOUNT_ID.fetch_add(1, Ordering::Relaxed);
@@ -51,7 +50,8 @@ fn next_mount_id() -> u64 {
     }
 }
 
-/// Per-mount flags. Values are internal to kernel, not the userspace `MS_*` ABI.
+/// Per-mount flags. Values are internal kernel representation; ABI layers
+/// translate their userspace flag or attribute contracts into these bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MountFlags(pub u32);
 
@@ -65,8 +65,10 @@ impl MountFlags {
     pub const NODIRATIME: Self = Self(1 << 6);
     pub const SYNCHRONOUS: Self = Self(1 << 7);
     pub const MANDLOCK: Self = Self(1 << 8);
+    /// Do not follow symbolic links while resolving paths on this mount.
+    pub const NOSYMFOLLOW: Self = Self(1 << 9);
 
-    /// Flags a remount is allowed to change through `mount(2)`.
+    /// Flags a neutral remount is allowed to change.
     pub const MUTABLE: Self = Self(
         Self::RDONLY.0
             | Self::NOSUID.0
@@ -169,8 +171,8 @@ impl MountPoint {
 
     /// Reattach this mount at `target`, preserving its identity.
     ///
-    /// `MS_MOVE` moves the existing mount object, so `statx`/`fdinfo` mount
-    /// IDs stay stable across the move.
+    /// Moving relocates the existing mount object, so mount identity queries
+    /// keep reporting the same ID across the move.
     pub fn moved_to(mut self, target: &str) -> KernelResult<Self> {
         self.target = normalize_target(target)?;
         Ok(self)
@@ -184,8 +186,8 @@ impl MountPoint {
     /// Stable identity of this mount, assigned when the point is constructed.
     ///
     /// The value is unique while the mount exists and is never reused by a
-    /// later mount. `statx` reports it for `STATX_MNT_ID`/`STATX_MNT_ID_UNIQUE`
-    /// and `/proc/<pid>/fdinfo` uses it for descriptors with a known path.
+    /// later mount. ABI metadata and process views report it for path and
+    /// descriptor queries.
     pub fn id(&self) -> u64 {
         self.id
     }

@@ -54,17 +54,17 @@ fn new_requires_directories() {
         OverlayFs::new(file.clone(), upper.clone(), work.clone())
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
     assert_eq!(
         OverlayFs::new(lower.clone(), file.clone(), work.clone())
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
     assert_eq!(
         OverlayFs::new(lower, upper, file).err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
 }
 
@@ -92,7 +92,7 @@ fn reads_lower_tree_and_reports_synthetic_inodes() {
     );
     assert_eq!(
         hello.lookup("child").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
 }
 
@@ -241,15 +241,15 @@ fn rmdir_handles_lower_upper_and_nonempty_directories() {
 
     assert_eq!(
         fixture.root.rmdir("dir").err().unwrap(),
-        KernelError::Abi(Errno::ENOTEMPTY)
+        KernelError::DirectoryNotEmpty
     );
     assert_eq!(
         fixture.root.rmdir("hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::ENOTDIR)
+        KernelError::NotADirectory
     );
     assert_eq!(
         fixture.root.unlink("dir").err().unwrap(),
-        KernelError::Abi(Errno::EISDIR)
+        KernelError::IsADirectory
     );
     assert_eq!(
         fixture.root.rmdir("missing").err().unwrap(),
@@ -274,27 +274,27 @@ fn readonly_mount_reads_lower_and_rejects_mutations() {
 
     assert_eq!(
         fixture.root.create("x", Mode::new(0o644)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         fixture.root.mkdir("x", Mode::new(0o755)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         file.write(0, b"x").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         file.truncate(0).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         fixture.root.unlink("hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         fixture.root.rmdir("emptydir").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -321,12 +321,9 @@ fn errors_are_typed_and_names_are_validated() {
     let mut buffer = [0u8; 1];
     assert_eq!(
         dir.read(0, &mut buffer).err().unwrap(),
-        KernelError::Abi(Errno::EISDIR)
+        KernelError::IsADirectory
     );
-    assert_eq!(
-        dir.write(0, b"x").err().unwrap(),
-        KernelError::Abi(Errno::EISDIR)
-    );
+    assert_eq!(dir.write(0, b"x").err().unwrap(), KernelError::IsADirectory);
     assert_eq!(
         fixture.root.unlink("missing").err().unwrap(),
         KernelError::NotFound
@@ -338,7 +335,7 @@ fn vfs_mount_and_inode_file_roundtrip() {
     let fixture = fixture(MountFlags::empty());
     let mut file = InodeFile::open(
         fixture.root.lookup("hello.txt").unwrap(),
-        kernel_abi::flags::OpenFlags::RDWR,
+        kavrion_abi::flags::OpenFlags::RDWR,
     )
     .unwrap();
     assert_eq!(file.write(b"!").unwrap(), 1);
@@ -540,7 +537,7 @@ fn symlink_rejects_existing_names_and_invalid_targets() {
     let readonly = self::fixture(MountFlags::RDONLY);
     assert_eq!(
         readonly.root.symlink("link", "hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -647,24 +644,24 @@ fn readonly_metadata_and_symlink_are_rejected() {
     let hello = fixture.root.lookup("hello.txt").unwrap();
     assert_eq!(
         hello.set_mode(Mode::new(0o600)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         hello.set_owner(1, 2).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         hello.set_times(None, Some(MTIME)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     let dir = fixture.root.lookup("dir").unwrap();
     assert_eq!(
         dir.set_mode(Mode::new(0o700)).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         fixture.root.symlink("link", "hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -706,7 +703,7 @@ fn materialize_upper_copies_files_and_directories() {
             .materialize_upper()
             .err()
             .unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -739,7 +736,7 @@ fn xattrs_follow_the_effective_backing_layer() {
     lower_hello.set_xattr("user.late", b"late", 0).unwrap();
     assert_eq!(
         hello.get_xattr("user.late").err().unwrap(),
-        KernelError::Abi(Errno::ENODATA)
+        KernelError::NoData
     );
     assert!(
         !hello
@@ -772,7 +769,7 @@ fn xattr_mutations_copy_up_and_leave_lower_intact() {
     hello.remove_xattr("user.keep").unwrap();
     assert_eq!(
         hello.get_xattr("user.keep").err().unwrap(),
-        KernelError::Abi(Errno::ENODATA)
+        KernelError::NoData
     );
     assert_eq!(&*lower_hello.get_xattr("user.keep").unwrap(), b"lower");
     assert_eq!(
@@ -784,11 +781,11 @@ fn xattr_mutations_copy_up_and_leave_lower_intact() {
     let readonly_hello = readonly.root.lookup("hello.txt").unwrap();
     assert_eq!(
         readonly_hello.set_xattr("user.x", b"1", 0).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         readonly_hello.remove_xattr("user.keep").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -853,11 +850,11 @@ impl Inode for XattrlessRoot {
     }
 
     fn get_xattr(&self, _name: &str) -> KernelResult<Arc<[u8]>> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 
     fn list_xattrs(&self) -> KernelResult<Vec<String>> {
-        Err(KernelError::Abi(Errno::EOPNOTSUPP))
+        Err(KernelError::OperationNotSupported)
     }
 }
 
@@ -876,7 +873,7 @@ fn copy_up_rolls_back_when_lower_xattrs_cannot_be_copied() {
     let hello = root.lookup("hello.txt").unwrap();
     assert_eq!(
         hello.write(0, b"X").err().unwrap(),
-        KernelError::Abi(Errno::EOPNOTSUPP)
+        KernelError::OperationNotSupported
     );
     assert!(hello.get_xattr("user.x").is_err());
     assert!(upper_fs.root().lookup("hello.txt").is_err());
@@ -923,7 +920,7 @@ fn hard_link_rejects_existing_directories_and_restores_whiteouts() {
     let dir = fixture.root.lookup("dir").unwrap();
     assert_eq!(
         fixture.root.hard_link("dir-hard", &dir).err().unwrap(),
-        KernelError::Abi(Errno::EPERM)
+        KernelError::NotPermitted
     );
     assert_eq!(
         fixture.root.hard_link(".wh.bad", &file).err().unwrap(),
@@ -944,7 +941,7 @@ fn hard_link_rejects_existing_directories_and_restores_whiteouts() {
     assert_eq!(linked.nlink(), 2);
     assert!(fixture.lower.lookup("hello.txt").is_ok());
 
-    // Ghost (upper entry plus whiteout) reports EEXIST and keeps the whiteout.
+    // Ghost (upper entry plus whiteout) reports AlreadyExists and keeps the whiteout.
     fixture.upper.create("ghost", Mode::new(0o644)).unwrap();
     fixture
         .upper
@@ -979,7 +976,7 @@ fn hard_link_rejects_cross_device_and_readonly_targets() {
     other_file.write(0, b"other").unwrap();
     assert_eq!(
         fixture.root.hard_link("cross", &other_file).err().unwrap(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert!(fixture.upper.lookup("cross").is_err());
     assert!(fixture.upper.lookup(".wh.cross").is_err());
@@ -988,7 +985,7 @@ fn hard_link_rejects_cross_device_and_readonly_targets() {
     let hello = readonly.root.lookup("hello.txt").unwrap();
     assert_eq!(
         readonly.root.hard_link("hard", &hello).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -1117,7 +1114,7 @@ fn rename_directory_and_readonly_mutations_are_rejected() {
     let fixture = fixture(MountFlags::empty());
     assert_eq!(
         fixture.root.take_child("dir").err().unwrap(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert!(fixture.upper.lookup(".wh.dir").is_err());
     assert!(fixture.upper.lookup("dir").is_err());
@@ -1126,7 +1123,7 @@ fn rename_directory_and_readonly_mutations_are_rejected() {
     fixture.root.mkdir("upperdir", Mode::new(0o755)).unwrap();
     assert_eq!(
         fixture.root.take_child("upperdir").err().unwrap(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert!(fixture.root.lookup("upperdir").is_ok());
     assert_eq!(
@@ -1138,11 +1135,11 @@ fn rename_directory_and_readonly_mutations_are_rejected() {
     let hello = readonly.root.lookup("hello.txt").unwrap();
     assert_eq!(
         readonly.root.take_child("hello.txt").err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
     assert_eq!(
         readonly.root.put_child("x", hello).err().unwrap(),
-        KernelError::Abi(Errno::EROFS)
+        KernelError::ReadOnlyFilesystem
     );
 }
 
@@ -1158,7 +1155,7 @@ fn take_child_rolls_back_when_the_old_name_cannot_be_whiteouted() {
 
     assert_eq!(
         fixture.root.take_child(&long).err().unwrap(),
-        KernelError::Abi(Errno::ENAMETOOLONG)
+        KernelError::NameTooLong
     );
     // The taken upper entry was put back; the merged view still resolves it
     // and the lower layer was never modified.
@@ -1211,7 +1208,7 @@ fn put_child_rejects_cross_device_sources() {
 
     assert_eq!(
         fixture.root.put_child("cross", other_file).err().unwrap(),
-        KernelError::Abi(Errno::EXDEV)
+        KernelError::CrossDeviceLink
     );
     assert!(fixture.upper.lookup("cross").is_err());
     assert!(fixture.upper.lookup(".wh.cross").is_err());

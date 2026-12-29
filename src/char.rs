@@ -28,18 +28,86 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use kernel_abi::Errno;
-use kernel_abi::types::Ino;
+use kavrion_abi::types::Ino;
 use kernel_core::mem::PAGE_SIZE;
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::vfs::FileType;
 
-/// Linux `POLLIN`, so a default device reports readable readiness.
-pub const CHAR_POLLIN: i16 = 0x0001;
-/// Linux `POLLOUT`, so a default device reports writable readiness.
-pub const CHAR_POLLOUT: i16 = 0x0004;
+/// Semantic readiness observed for one descriptor.
+///
+/// This neutral bitset shared by `kernel-fs` and `kernel-services` uses its
+/// own bit positions; ABI personalities translate wire event masks at their
+/// syscall boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Readiness(u8);
+
+impl Readiness {
+    /// No readiness condition.
+    pub const NONE: Self = Self(0);
+    /// Data may be read.
+    pub const READABLE: Self = Self(1 << 0);
+    /// Data may be written.
+    pub const WRITABLE: Self = Self(1 << 1);
+    /// Error condition.
+    pub const ERROR: Self = Self(1 << 2);
+    /// Peer closed the descriptor.
+    pub const HANGUP: Self = Self(1 << 3);
+    /// Descriptor is not open.
+    pub const INVALID: Self = Self(1 << 4);
+    /// Priority or out-of-band condition.
+    pub const PRIORITY: Self = Self(1 << 5);
+
+    /// Raw semantic bits.
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// Whether every flag in `other` is present.
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether any flag in `other` is present.
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// Combine two readiness snapshots.
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Keep only flags present in both snapshots.
+    pub const fn intersect(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// Remove the flags in `other`.
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// Whether no condition is set.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl core::ops::BitOr for Readiness {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl core::ops::BitOrAssign for Readiness {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = self.union(rhs);
+    }
+}
 
 /// Maximum accepted device-name length (`NAME_MAX`).
 pub const MAX_CHAR_NAME_LEN: usize = 255;
@@ -58,12 +126,12 @@ const FIRST_CHAR_INO: u64 = 512;
 pub trait CharDevice: Send + Sync {
     /// Read at `offset` into `buffer`. Streams may ignore `offset`.
     fn read(&self, _offset: u64, _buffer: &mut [u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
     /// Write `data` at `offset`. Streams may ignore `offset`.
     fn write(&self, _offset: u64, _data: &[u8]) -> KernelResult<usize> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
     /// Perform an ioctl with the raw third syscall argument.
@@ -72,15 +140,15 @@ pub trait CharDevice: Send + Sync {
     /// dereferencing it; this trait never receives a kernel reference to user
     /// memory.
     fn ioctl(&self, _request: u32, _arg: u64) -> KernelResult<i64> {
-        Err(KernelError::Abi(Errno::ENOTTY))
+        Err(KernelError::NotATerminal)
     }
 
-    /// Readiness bits for `poll`/`epoll`.
+    /// Semantic readiness for `poll`/`epoll` in response to `request`.
     ///
     /// The default reports the requested read/write directions as ready,
     /// which matches a memory-backed device that never blocks.
-    fn poll(&self, events: i16) -> i16 {
-        events & (CHAR_POLLIN | CHAR_POLLOUT)
+    fn poll(&self, request: Readiness) -> Readiness {
+        request.intersect(Readiness::READABLE.union(Readiness::WRITABLE))
     }
 
     /// Acquire the device memory mapped at `offset`.

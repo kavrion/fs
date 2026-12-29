@@ -1,5 +1,15 @@
 # Interfaz pública
 
+> **Actualización 2026-12-29:** la API pública de vistas Linux completas
+> (`/proc` + `ProcBackend`, `/sys` + catálogo de dispositivos, cgroup2,
+> `/dev` + catálogo fijo, `/dev/pts` + numeración, `/dev/kmsg`) se movió a
+> `repos/abi-linux/src/linux_views/`. `kernel-fs` expone los contenedores
+> neutrales (`ProcFs`/`SysFs`/`DevPtsFs`/`Cgroup2Fs`/`DevFs`) y hooks
+> (`set_root_hook`, `set_proc_identity`, `StaticLink`, `DevCatalog`,
+> snapshots, hooks cgroup2); `MountFlags` es neutral con `NOSYMFOLLOW` y
+> `MountRequest`/`UmountRequest` son neutrales en services, con la
+> decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at` en `abi-linux`.
+
 Detalle canónico: [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) y
 [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md).
 

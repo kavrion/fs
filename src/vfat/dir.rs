@@ -3,7 +3,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use super::name::{
@@ -430,7 +429,7 @@ pub(crate) fn ensure_free_run(
         }
     }
     if view.dir_cluster == 0 {
-        return Err(KernelError::Abi(Errno::ENOSPC));
+        return Err(KernelError::NoSpaceLeft);
     }
     let cluster_bytes =
         usize::try_from(geom.cluster_bytes()).map_err(|_| KernelError::Corrupted)?;

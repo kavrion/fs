@@ -1,6 +1,6 @@
 use super::*;
-use kernel_abi::flags::AccessMode;
-use kernel_abi::types::Mode as FsMode;
+use kavrion_abi::flags::AccessMode;
+use kavrion_abi::types::Mode as FsMode;
 
 #[test]
 fn open_as_enforces_file_permissions_and_root_bypass() {
@@ -19,7 +19,7 @@ fn open_as_enforces_file_permissions_and_root_bypass() {
     );
     assert_eq!(
         vfs.open_as("/home/secret", OpenFlags::RDONLY, &other).err(),
-        Some(KernelError::Abi(Errno::EACCES))
+        Some(KernelError::PermissionDenied)
     );
     assert!(
         vfs.open_as("/home/secret", OpenFlags::RDWR, &other)
@@ -32,7 +32,7 @@ fn open_as_enforces_file_permissions_and_root_bypass() {
     assert_eq!(
         vfs.check_access("/home/secret", AccessMode::READ, &other)
             .err(),
-        Some(KernelError::Abi(Errno::EACCES))
+        Some(KernelError::PermissionDenied)
     );
     assert!(vfs.may_access("/home/secret", AccessMode::READ, &owner));
     assert!(!vfs.may_access("/home/secret", AccessMode::READ, &other));
@@ -55,12 +55,12 @@ fn path_walk_requires_directory_search_permission() {
 
     assert_eq!(
         vfs.resolve_as("/locked/file", &other).err(),
-        Some(KernelError::Abi(Errno::EACCES))
+        Some(KernelError::PermissionDenied)
     );
     // Root still needs at least one execute bit to search a directory.
     assert_eq!(
         vfs.resolve_as("/locked/file", &Credentials::root()).err(),
-        Some(KernelError::Abi(Errno::EACCES))
+        Some(KernelError::PermissionDenied)
     );
     locked.set_mode(FsMode::new(0o011)).unwrap();
     assert!(vfs.resolve_as("/locked/file", &other).is_ok());
@@ -84,7 +84,7 @@ fn create_mkdir_and_unlink_check_parent_and_sticky() {
 
     assert_eq!(
         vfs.create_as("/priv/new", FsMode::new(0o644), &other).err(),
-        Some(KernelError::Abi(Errno::EACCES))
+        Some(KernelError::PermissionDenied)
     );
     assert!(
         vfs.create_as("/priv/new", FsMode::new(0o644), &owner)
@@ -105,11 +105,11 @@ fn create_mkdir_and_unlink_check_parent_and_sticky() {
 
     assert_eq!(
         vfs.unlink_as("/sticky/victim", &stranger).err(),
-        Some(KernelError::Abi(Errno::EPERM))
+        Some(KernelError::NotPermitted)
     );
     assert_eq!(
         vfs.rmdir_as("/sticky/dir", &stranger).err(),
-        Some(KernelError::Abi(Errno::EPERM))
+        Some(KernelError::NotPermitted)
     );
     assert!(vfs.unlink_as("/sticky/victim", &owner).is_ok());
     assert!(vfs.rmdir_as("/sticky/dir", &owner).is_ok());

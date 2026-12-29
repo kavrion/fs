@@ -6,7 +6,7 @@ use crate::mount::MountFlags;
 use crate::vfs::{FileSystem, FileType, InodeRef};
 use alloc::string::String;
 use alloc::sync::Arc;
-use kernel_abi::types::{Ino, Mode};
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::{KernelError, KernelResult};
 use std::fs;
 use std::process::Command;
@@ -319,7 +319,7 @@ fn vfat_mount_requires_writable_device_for_rw() {
     assert!(!fs.is_writable());
     assert_eq!(
         fs.mount("", MountFlags::empty()).err(),
-        Some(KernelError::Abi(kernel_abi::Errno::EROFS))
+        Some(KernelError::ReadOnlyFilesystem)
     );
     assert!(fs.mount("", MountFlags::RDONLY).is_ok());
     assert_eq!(fs.root().ino(), Ino::new(1));
@@ -382,7 +382,7 @@ fn vfat_reads_host_created_tree_and_renames_directories() {
     // Moving a directory into its own child must fail.
     assert!(matches!(
         target.rename("moved", &moved, "inside"),
-        Err(KernelError::Abi(kernel_abi::Errno::EINVAL))
+        Err(KernelError::InvalidArgument)
     ));
 
     let bytes = device.snapshot(0, device.len());

@@ -1,6 +1,6 @@
 use super::*;
 
-use kernel_abi::types::Mode;
+use kavrion_abi::types::Mode;
 
 #[test]
 fn size_limit_is_enforced_across_files_and_overwrites_are_free() {
@@ -17,10 +17,7 @@ fn size_limit_is_enforced_across_files_and_overwrites_are_free() {
     // Only four bytes fit in b: the limit is 10 total.
     assert_eq!(b.write(0, b"1234").unwrap(), 4);
     assert_eq!(fs.used_bytes(), 10);
-    assert_eq!(
-        b.write(4, b"x").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(b.write(4, b"x").err(), Some(KernelError::NoSpaceLeft));
     assert_eq!(b.size(), 4);
     assert_eq!(fs.used_bytes(), 10);
 }
@@ -31,17 +28,11 @@ fn truncate_and_fallocate_enforce_size_limit() {
     let root = fs.root();
     let file = root.create("f", Mode::new(0o644)).unwrap();
 
-    assert_eq!(
-        file.truncate(9).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(file.truncate(9).err(), Some(KernelError::NoSpaceLeft));
     assert_eq!(file.size(), 0);
     assert_eq!(fs.used_bytes(), 0);
 
-    assert_eq!(
-        file.fallocate(0, 9).err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(file.fallocate(0, 9).err(), Some(KernelError::NoSpaceLeft));
     assert_eq!(file.size(), 0);
     assert_eq!(fs.used_bytes(), 0);
 
@@ -65,10 +56,7 @@ fn shrinking_and_unlinking_release_accounted_bytes() {
     assert_eq!(fs.used_bytes(), 3);
     assert_eq!(file.write(3, b"12345").unwrap(), 5);
     assert_eq!(fs.used_bytes(), 8);
-    assert_eq!(
-        file.write(8, b"x").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(file.write(8, b"x").err(), Some(KernelError::NoSpaceLeft));
 
     root.unlink("f").unwrap();
     // The test still holds the inode handle; dropping it releases its data.
@@ -87,10 +75,7 @@ fn hard_links_share_one_size_account() {
     assert_eq!(fs.used_bytes(), 4);
     let alias = root.lookup("b").unwrap();
     assert_eq!(alias.size(), 4);
-    assert_eq!(
-        alias.write(4, b"5").err(),
-        Some(KernelError::Abi(Errno::ENOSPC))
-    );
+    assert_eq!(alias.write(4, b"5").err(), Some(KernelError::NoSpaceLeft));
     root.unlink("a").unwrap();
     assert_eq!(fs.used_bytes(), 4);
     root.unlink("b").unwrap();
@@ -107,7 +92,7 @@ fn per_file_cap_still_reports_efbig_before_size_limit() {
     let file = fs.root().create("f", Mode::new(0o644)).unwrap();
     assert_eq!(
         file.truncate(TMPFS_MAX_FILE_SIZE + 1).err(),
-        Some(KernelError::Abi(Errno::EFBIG))
+        Some(KernelError::FileTooLarge)
     );
     assert_eq!(fs.used_bytes(), 0);
 }

@@ -7,6 +7,6 @@ license = "GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial"
 description = "kernel VFS and filesystems"
 
 [dependencies]
-kernel-abi = { path = "../kernel-abi" }
-kernel-core = { path = "../kernel-core" }
+kavrion-abi = { path = "../abi" }
+kernel-core = { path = "../core" }
 ext4-ro = { path = "../../libs/ext4-ro" }

@@ -1,27 +1,35 @@
 # kernel-fs — errores, tests y límites
 
+> **Actualización 2026-12-29:** la suite de host de `kernel-fs` suma **280
+> tests**; los tests de las vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/
+> `/dev/kmsg`, 130+) y su implementación se movieron a
+> `repos/abi-linux/src/linux_views/`. Las referencias a esas vistas en este
+> documento describen el comportamiento trasladado a `abi-linux`; en
+> `kernel-fs` quedan los contenedores/hooks neutrales y los fallbacks mínimos
+> (`sysfs/fallback.rs`, `devfs/catalog.rs`).
+
 Volver al [índice](../tecnica.md).
 
 ## 1. Errores
 
-Se usa `kernel_core::KernelError`; cuando hace falta un errno concreto se envuelve
-con `KernelError::Abi(Errno::E*)`. Todas las APIs públicas devuelven
-`KernelResult`, sin pánicos por entradas malformadas.
+Se usa `kernel_core::KernelError` (`KvError` neutral re-exportado por
+`kernel-core`), con variantes semánticas (`NotFound`, `NotADirectory`,
+`ReadOnlyFilesystem`, ...). No se usan envoltorios de ABI Linux; la
+traducción Linux/errno queda fuera de este crate. Todas las APIs públicas
+devuelven `KernelResult`, sin pánicos por entradas malformadas.
 
 ## 2. Tests
 
 | Test | Tests | Cubre |
 |---|---:|---|
-| `path::tests::*` | 5 | normalización, join, límites, split |
-| `vfs::tests::*` + `vfs/tests/{walk,permissions,mount_api}.rs` + `vfs/permissions.rs` | 45 | resolución, symlinks y chroot, montajes anidados, `ro`, sobremontaje, bind de directorio/fichero y recursivo, `MS_REMOUNT`/`MS_MOVE`, umount normal y detach, identidad de caché y snapshots; walk con permisos (search), DAC owner/group/other, grupos suplementarios, root/capabilities, execute bits, open/create/write/truncate, sticky/rename, `open_as`/`resolve_as`; namespaces clonados aislados, atributos recursivos, árboles detached y `mount_fs_with_data` con opciones tmpfs |
-| `mount::tests::*` + `mount/attrs.rs` | 19 | flags y máscara mutable, cobertura de prefijos y de componentes, IDs únicos, bind/move sobre `MountPoint` y montajes anidados; `MOUNT_ATTR_*`, `MountAttrUpdate`, atime, máscaras disjuntas y rechazos (`IDMAP`/bits desconocidos) |
+| `path::tests::*` | 6 | normalización, join, límites, split |
+| `vfs::tests::*` + `vfs/tests/{walk,permissions,mount_api}.rs` + `vfs/permissions.rs` | 47 | resolución, symlinks y chroot, montajes anidados, `ro`, sobremontaje, bind de directorio/fichero y recursivo, `MS_REMOUNT`/`MS_MOVE`, umount normal y detach, identidad de caché y snapshots; walk con permisos (search), DAC owner/group/other, grupos suplementarios, root/capabilities, execute bits, open/create/write/truncate, sticky/rename, `open_as`/`resolve_as`; namespaces clonados aislados, atributos recursivos, árboles detached y `mount_fs_with_data` con opciones tmpfs |
+| `mount::tests::*` + `mount/attrs.rs` | 20 | flags y máscara mutable, cobertura de prefijos y de componentes, IDs únicos, bind/move sobre `MountPoint` y montajes anidados; atributos neutrales de montaje, `MountAttrUpdate`, atime, máscaras disjuntas y rechazos (`IDMAP`/bits desconocidos) |
 | `tmpfs::tests::*` + `tmpfs/tests/{options,size}.rs` + `tmpfs/options.rs` | 38 | crear/leer/escribir, sparse, truncate, readdir, errores, identidad de caché, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs (`user.*`, flags, límites, hard links y `ENODATA`); parseo `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj (`wall_clock_timespec`, create/write/truncate/set_times y mutaciones de directorio) |
 | `cpio_fs::tests::*` | 8 | índice por prefijo, inos deterministas, `cache_id`, symlinks, `EROFS` |
-| `procfs::tests::*` | 15 | backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `proc_sys` incluido hostname/domainname y seguimiento VFS de `/proc/self/exe` |
-| `procfs::fdinfo_tests::*` | 4 | formato `pos:`/`flags:`/`mnt_id:`/`ino:`/`Pid:`, listado dinámico, `lookup` de fd cerrado y contenido del backend |
-| `procfs::login_node_tests::*` | 4 | `uid_map` del namespace inicial, filas de `limits`, ciclo leer/truncate/escribir de `loginuid` y `EROFS` del resto |
+| `procfs` (movido) | en `abi-linux` | Los tests de la vista `/proc` (backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `proc_sys`, `fdinfo`, nodos de login y `/proc/self/exe`) están en `repos/abi-linux/src/linux_views/proc/`. |
 | `devfs::tests::*` + `devfs::tests::symlink::*` + `devfs::nodes::tests::*` | 27 | árbol y modos de nodos (once nodos, con `tty0` de consola `4:0`), null/zero/full, random, callbacks de consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, `readdir` dinámico, validación de nombres y metadata mutable (`set_mode`/`set_owner`); 7 tests de symlinks (creación, payload, metadatos, follow/nofollow y cadenas en VFS, duplicados y colisiones en ambos sentidos, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0` (`10:224`) |
-| `devpts::tests::*` | 4 | montaje por VFS, `ptmx`/esclavos, deferencia a la capa PTY, metadata mutable de esclavos y mutaciones `EROFS` |
+| `devpts` (movido) | en `abi-linux` | Los tests de la vista `devpts` están en `repos/abi-linux/src/linux_views/devpts/`; `kernel-fs` conserva el contenedor/hooks. |
 | `char::tests::*` | 2 | tokens de mapping (retain/release por página) y validación de nombres |
 | `ext4::tests::*` | 7 | magic, geometría, offsets, extents, `mount_ro` |
 | `ext4_fs::tests::*` | 16 | adaptador de dispositivo, caché de bloques del dispositivo (aciertos, read-ahead, fallback, escritura diferida hasta barrera y actualización de entradas cacheadas), modos de montaje, mapeo de errores, imagen ext4 sintética con lookup real, metadatos/xattrs/`mknod` persistentes, aislamiento entre montajes, `EROFS`, dispositivo sin cambios, lecturas cacheadas, coherencia de inodo/tamaño/metadatos entre handles tras `write`/`truncate` y mutaciones del adaptador verificadas con `e2fsck -fn` sobre una imagen real |
@@ -32,11 +40,11 @@ con `KernelError::Abi(Errno::E*)`. Todas las APIs públicas devuelven
 | `btrfs::tests::*` | 7 | magic, geometría, offsets, `mount_ro` |
 | `ninep::tests::*` | 22 | handshake, `msize` acotado, attach, walk anidado, read/readdir, create/write/truncate, mkdir/mknod/symlink/readlink, hard link/rename, setattr, fsync, `Tclunk` en error, `Rlerror`, respuestas malformadas y versión no soportada |
 | `overlay::tests::*` | 39 | lower RO, upper RW, whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links, rename de ficheros, rollback, merge, directorios, errores y `RDONLY` |
-| `sysfs::tests::*` + `sysfs::uevent::tests::*` + `sysfs::replay_tests::*` + `sysfs::tpm_tests::*` + `sysfs::input_tests::*` + `sysfs::net_tests::*` + modelos input/net | 39 | clases tty/block/net/input/tpm/drm, symlinks de clase y `/sys/dev/{char,block}`, catálogo dinámico de input (`event0..event7`, capacidades reales, tope, vaciado, fallback) y net (atributos estándar, `speed`, vaciado, fallback), los cinco tty del replay, `tpm0` (`10:224`, versión 2), `card0`/`renderD128` con padre virtio `device/`, escritura/validación de `uevent` y hook, evento canónico, `EROFS`, inodos únicos y VFS |
-| `cgroup2::tests::*` + `tests/{attributes,memory,pids,tree,events,cpu}.rs` | 26 | inventario de atributos, `memory.*`/`pids.*`/`cpu.*` por nodo, `max`/dígitos, `EINVAL`/`EROFS`, PIDs e hilos deduplicados, `populated` recursivo, `cgroup.events`/`populated`/`frozen`/`Removed` con hook fuera de lock, orden de `rmdir`, `pids.events` estable, `cpu.stat`/`cpu.max`/`cpu.weight`, `CgroupHandle` saturante y `CpuStatHook`, hooks de proceso y VFS |
+| `sysfs` (movido) | en `abi-linux` | Los tests de la vista `/sys` (clases, symlinks, input/net, replay, `tpm0`, DRM, `uevent`) están en `repos/abi-linux/src/linux_views/sysfs/`; `kernel-fs` conserva el contenedor/hooks y el fallback mínimo. |
+| `cgroup2` (movido) | en `abi-linux` | Los tests de la vista cgroup2 (atributos, `memory.*`/`pids.*`/`cpu.*`, eventos, handles y hooks) están en `repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el contenedor y `hooks.rs`. |
 | `block::tests::*` | 8 | CRC32, lectura por sectores/bloques, `PartitionDevice`, escritura reenviada y límites |
 | `partition::tests::*` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores |
-| **Total** | **370** | |
+| **Total** | **280** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `abi-linux/src/linux_views/`) |
 
 ## 3. Limitaciones y próximos pasos
 
@@ -177,8 +185,9 @@ con `KernelError::Abi(Errno::E*)`. Todas las APIs públicas devuelven
   bloqueos de `dev-ttyS0.device`/login (grupo netlink 2, `SCM_CREDENTIALS`,
   unicast y API de montaje) están resueltos en `kernel`/`kernel-net`.
 - Límites del workspace que afectan a la capa de ficheros: btrfs real y LUKS
-  quedan fuera del MVP; la identidad Kavrion (`kernel-abi::identity`,
-  `SYSNAME=Linux`, release `0.1.0-kavrion`), el tiempo de arranque (caché de
+  quedan fuera del MVP; la identidad Kavrion (`kavrion_abi::identity`, release
+  `0.1.0-kavrion`; `ostype` configurable con default `Kavrion` y `Linux` en
+  compat), el tiempo de arranque (caché de
   directorios de ext4, ~28 s de pared en VM) y `xinstall` (validación
   post-instalación y autoinstalación `cidata`, confirmado en la ISO online final
   del 2026-12-20) quedaron cerrados el 2026-12-17. El live Kavrion real

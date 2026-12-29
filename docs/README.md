@@ -9,6 +9,22 @@ el kernel Kavrion: el live monta ISO9660 (Rock Ridge/Joliet) + SquashFS
 (gzip/LZ4) + loop + overlay con el initramfs propio y systemd-boot UEFI, sin
 kernel Arch ni `quiet`.
 
+> **Actualización 2026-12-29:** las vistas Linux `/proc`, `/sys`, cgroup2,
+> `/dev`, `/dev/pts` y `/dev/kmsg` viven en
+> `repos/abi-linux/src/linux_views/` y se instalan en los contenedores
+> neutrales de este crate con `abi_linux::linux_views::install()`; sus 130+
+> tests se movieron a `abi-linux`. `kernel-fs` queda con contenedores VFS
+> neutrales, hooks (`set_root_hook`, `ProcIdentity`/`set_proc_identity`,
+> `DevPtsConventions`, `StaticLink`, `DevCatalog`, snapshots sysfs/input/net/
+> DRM/VT, hooks cgroup2) y fallbacks mínimos (`sysfs/fallback.rs`,
+> `devfs/catalog.rs`) para tests nativos. `vfs::init` ya no monta
+> ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo tmpfs/DevFs neutral). `MountFlags` es
+> neutral e incluye `NOSYMFOLLOW`; la decodificación Linux (`MS_*`/`MNT_*`/
+> `MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/`fsconfig`/`at`) vive en
+> `abi-linux/src/dispatch/fs/`. La suite de host de `kernel-fs` es de
+> **280 tests**. Las descripciones de procfs/sysfs/devpts/cgroup2 de las
+> páginas técnicas documentan el comportamiento trasladado a `abi-linux`.
+
 ## Qué es esta carpeta y cómo usarla
 
 `docs/` se organiza en cuatro niveles:
@@ -74,19 +90,19 @@ El README raíz es un índice breve. El contenido que alojaba está en:
 | Añadir un nodo a `/dev` | `estructura.md` §4 «Nuevo nodo especial»; [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §devtmpfs | `../src/devfs/nodes.rs` (`NODES`, `DevKind`) y `../src/devfs/mod.rs` (`set_console_io`); symlinks en `../src/devfs/links.rs` | `devfs::tests`; `boot-smoke.sh`/`interactive-smoke.py` |
 | Registrar un dispositivo de bloque o depurar `/dev/vda1` | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §devtmpfs y [`03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) §límites | `../src/devfs/block.rs` (`register_block_device`, `unregister_block_device`, `block_device`, `block_device_names`, `reset_block_devices`); publicación en `kernel/src/virtio_blk.rs` | `devfs::tests`; `partition-smoke.py` |
 | Montar o escribir en un share 9P2000.L | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §9p | `../src/ninep.rs`, `../src/ninep/proto.rs` y `../src/ninep/inode.rs` (`NinePFs`, `NinePInode`, `NinePChannel`, `Qid`); transporte en `kernel/src/virtio_9p.rs` | `ninep::tests`; `9p-smoke.py` |
-| Exponer un dato nuevo en `/proc` | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §procfs | `../src/procfs.rs` (`ProcBackend`, `ProcProcess`); `kernel/src/proc_backend.rs` | `procfs::tests`; `boot-smoke.sh` |
+| Exponer un dato nuevo en `/proc` | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §procfs | Contenedor/hook en `../src/procfs.rs` (`ProcFs`, `set_root_hook`); la vista Linux, `ProcBackend`/`ProcProcess` y formateadores viven en `repos/abi-linux/src/linux_views/proc/` | `cargo test -p abi-linux`; `boot-smoke.sh` |
 | Montar un disco ext4 (RO o RW) | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §ext4 | `../src/ext4_fs.rs`, `../src/ext4_fs/{device,block_cache,dir_cache,inode,inode_cache,meta}.rs` (`Ext4Fs`, `Ext4Device`, `Ext4Inode`, `DirCache`); `../src/block.rs` (`write_blocks`); `kernel/src/virtio_blk.rs`, `kernel/src/vfs/`; `ext4-ro` (`readdir_inode`) | `ext4_fs::tests`, `ext4_fs::block_cache::tests`, `ext4_fs::dir_cache::tests`, `ext4_fs::inode_cache::tests`, `ext4-smoke.py`, `ext4-rw-smoke.py`, `partition-smoke.py` |
 | Montar o escribir FAT12/16/32 | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §vfat | `../src/vfat/{mod,dir,name,inode}.rs` (`VFatFs`, `VFatInode`) | `vfat::tests`; `fsck.vfat -n`/`mtools` en host |
-| Montar devpts sobre la capa PTY | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §devpts | `../src/devpts.rs` (`DevPtsFs`, `reset_slave_metadata`) | `devpts::tests` |
+| Montar devpts sobre la capa PTY | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §devpts | Contenedor `../src/devpts.rs` (`DevPtsFs`, hooks de raíz/reset); la vista Linux, numeración y encoding viven en `repos/abi-linux/src/linux_views/devpts/` | `cargo test -p abi-linux` |
 | Parsear una tabla MBR o GPT | `estructura.md` §2; [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) §módulos | `../src/partition.rs` (`read_partitions*`) | `partition::tests`; `partition-smoke.py` |
 | Leer o escribir una partición como dispositivo | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §ext4; `estructura.md` §2 | `../src/block.rs` (`BlockDevice`, `write_blocks`, `PartitionDevice`) | `block::tests`; `partition-smoke.py`, `ext4-rw-smoke.py` |
 | Implementar copy-up, whiteouts, hard links, rename o xattrs de overlay | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §overlay | `../src/overlay.rs`, `../src/overlay/copy.rs`, `../src/overlay/links.rs`, `../src/overlay/xattr.rs`, `../src/overlay/tests.rs` | `overlay::tests`; `overlay-smoke.py` |
 | Crear symlinks, hard links, FIFOs, renombrar o cambiar metadatos | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §tmpfs/§devtmpfs y [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) §contrato de Inode | `../src/tmpfs/{node,inode}.rs` (`NodeData`, `FileMeta`), `../src/devfs/nodes.rs` y `../src/devfs/links.rs` (symlinks de `/dev`), `../src/overlay.rs`, `../src/overlay/links.rs`, `../src/vfs/node.rs` (`Inode`) | `tmpfs::tests`, `devfs::tests`, `overlay::tests`, `vfs::tests`; `fsmeta-smoke.py`, `mknod-smoke.py` y `overlay-smoke.py` |
-| Leer o escribir `memory.*`/`pids.*` de cgroup2 | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §cgroup2 | `../src/cgroup2/attr.rs` (`Attr`), `../src/cgroup2/state.rs` (`Limits`), `../src/cgroup2/inode.rs` (`Cgroup2Fs`) | `cgroup2::tests`; `boot-smoke.sh` |
+| Leer o escribir `memory.*`/`pids.*` de cgroup2 | [`tecnica/02-filesystems.md`](tecnica/02-filesystems.md) §cgroup2 | Contenedor/hooks en `../src/cgroup2/` (`Cgroup2Fs`, `hooks.rs`); catálogo, estado e inodos Linux en `repos/abi-linux/src/linux_views/cgroup2/` | `cargo test -p abi-linux`; `boot-smoke.sh` |
 | Añadir o depurar xattrs | [`tecnica/02-filesystems.md#xattrs`](tecnica/02-filesystems.md#xattrs) | `../src/vfs/node.rs` (`get_xattr`/`set_xattr`/`list_xattrs`/`remove_xattr`), `../src/tmpfs/inode.rs`, `../src/overlay/xattr.rs` | `tmpfs::tests`, `overlay::tests`; `xattrflock-smoke.py` y `overlay-smoke.py` |
 | Servir el initramfs en `/usr`, `/lib` y `/lib64` | [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) §CpioFs | `../src/cpio_fs.rs`; `kernel/src/vfs/` (`setup_cpio`) | `cpio_fs::tests`; `filemap-smoke.py` |
-| Cambiar los flags de un montaje | `estructura.md` §4 «Nuevo flag de montaje» | `../src/mount.rs`; `kernel/src/vfs/` (traducción de `MS_*`) | `mount::tests`, `vfs::tests` |
-| Saber qué error devuelve una operación | [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) §errores | `../src/vfs/`, `../src/mount/`, driver concreto | Tests del módulo; casos `EROFS`, `ENOTDIR`, `EISDIR`, `ENOENT` |
+| Cambiar los flags de un montaje | `estructura.md` §4 «Nuevo flag de montaje» | `../src/mount.rs` (`MountFlags` neutral, con `NOSYMFOLLOW`); decodificación Linux `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`fsconfig`/`at` en `repos/abi-linux/src/dispatch/fs/` | `mount::tests`, `vfs::tests`, `cargo test -p abi-linux` |
+| Saber qué error devuelve una operación | [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) §errores | `../src/vfs/`, `../src/mount/`, driver concreto | Tests del módulo; casos `ReadOnlyFilesystem`, `NotADirectory`, `IsADirectory`, `NotFound` |
 | Añadir tests de host | `estructura.md` §4 «Nuevos tests» | `#[cfg(test)] mod tests` del módulo afectado | `cargo test -p kernel-fs --offline` |
 | Revisar límites de dependencia | `estructura.md` §6-§7 | `../Cargo.toml`, `../src/lib.rs` | `cargo check -p kernel-fs --offline` |
 
@@ -94,49 +110,58 @@ El README raíz es un índice breve. El contenido que alojaba está en:
 
 | Módulo | Archivo | Responsabilidad | API pública principal | Tests host |
 |---|---|---|---|---:|
-| `vfs` | [`vfs/mod.rs`](../src/vfs/mod.rs), [`vfs/node.rs`](../src/vfs/node.rs), [`vfs/file.rs`](../src/vfs/file.rs), [`vfs/permissions.rs`](../src/vfs/permissions.rs), [`vfs/walk.rs`](../src/vfs/walk.rs), [`vfs/registry.rs`](../src/vfs/registry.rs) | Traits del VFS, `InodeFile`, registro de montajes (`Vfs` sobre `MountNamespace`), identidad de caché, `cache_sharable`/`shared_writable`, hook de modificación, getters de metadatos, operaciones de nodo/enlace/metadata y xattrs con defaults; permisos POSIX DAC con `Credentials`/`AccessMode`/`InodeMeta` (root, capabilities, sticky) y variantes `*_as` de `Vfs`/`walk_mount`; tests en `vfs/tests.rs` y `vfs/tests/{walk,permissions,mount_api}.rs` | `Inode`, `File`, `FileSystem`, `Mount`, `Vfs`, `InodeFile`, `DirEntry`, `StatFs`, `CacheId`, `next_fs_id`, `set_modify_hook`, `Credentials`, `AccessMode`, `InodeMeta`, `check_access`/`check_open`/`check_create`/`check_delete`/`check_rename`/`check_sticky_delete` | 45 |
-| `path` | [`path.rs`](../src/path.rs) | Normalización léxica, join contra `cwd`, split padre/hijo y validación de nombres | `normalize`, `resolve_at`, `split_parent`, `validate_name`, `MAX_PATH_LEN`, `MAX_NAME_LEN`, `MAX_SYMLINKS`, `MAX_DEPTH` | 5 |
-| `mount` | [`mount.rs`](../src/mount.rs), [`mount/attrs.rs`](../src/mount/attrs.rs), [`mount/namespace.rs`](../src/mount/namespace.rs), [`mount/tree.rs`](../src/mount/tree.rs) | Flags internos de montaje, `MountPoint` con inodo raíz, `MountNamespace` clonable (`unshare`, registro inicial, propagación validada no-op), atención `MOUNT_ATTR_*` (`MountAttrUpdate`, `flags_from_mount_attrs`), `DetachedMountTree`/`OpenTree` y tests (`mount/tests.rs` + `attrs.rs`) | `MountFlags`, `MountPoint`, `MountNamespace`, `MountNamespaceRegistry`, `MountPropagation`, `initial_namespace`, `install_initial_namespace`, `set_initial_namespace`, `unshare_mount_namespace`, `MountAttrUpdate`, `apply_mount_attr_update`, `flags_from_mount_attrs`, `validate_mount_attrs`, `DetachedMountTree`, `OpenTree` | 19 |
+| `vfs` | [`vfs/mod.rs`](../src/vfs/mod.rs), [`vfs/node.rs`](../src/vfs/node.rs), [`vfs/file.rs`](../src/vfs/file.rs), [`vfs/permissions.rs`](../src/vfs/permissions.rs), [`vfs/walk.rs`](../src/vfs/walk.rs), [`vfs/registry.rs`](../src/vfs/registry.rs) | Traits del VFS, `InodeFile`, registro de montajes (`Vfs` sobre `MountNamespace`), identidad de caché, `cache_sharable`/`shared_writable`, hook de modificación, getters de metadatos, operaciones de nodo/enlace/metadata y xattrs con defaults; permisos POSIX DAC con `Credentials`/`AccessMode`/`InodeMeta` (root, capabilities, sticky) y variantes `*_as` de `Vfs`/`walk_mount`; tests en `vfs/tests.rs` y `vfs/tests/{walk,permissions,mount_api}.rs` | `Inode`, `File`, `FileSystem`, `Mount`, `Vfs`, `InodeFile`, `DirEntry`, `StatFs`, `CacheId`, `next_fs_id`, `set_modify_hook`, `Credentials`, `AccessMode`, `InodeMeta`, `check_access`/`check_open`/`check_create`/`check_delete`/`check_rename`/`check_sticky_delete` | 47 |
+| `path` | [`path.rs`](../src/path.rs) | Normalización léxica, join contra `cwd`, split padre/hijo y validación de nombres | `normalize`, `resolve_at`, `split_parent`, `validate_name`, `MAX_PATH_LEN`, `MAX_NAME_LEN`, `MAX_SYMLINKS`, `MAX_DEPTH` | 6 |
+| `mount` | [`mount.rs`](../src/mount.rs), [`mount/attrs.rs`](../src/mount/attrs.rs), [`mount/namespace.rs`](../src/mount/namespace.rs), [`mount/tree.rs`](../src/mount/tree.rs) | Flags internos de montaje, `MountPoint` con inodo raíz, `MountNamespace` clonable (`unshare`, registro inicial, propagación validada no-op), atención de atributos neutrales de montaje (`kavrion_abi::mount`, `MountAttrUpdate`, `flags_from_mount_attrs`), `DetachedMountTree`/`OpenTree` y tests (`mount/tests.rs` + `attrs.rs`) | `MountFlags`, `MountPoint`, `MountNamespace`, `MountNamespaceRegistry`, `MountPropagation`, `initial_namespace`, `install_initial_namespace`, `set_initial_namespace`, `unshare_mount_namespace`, `MountAttrUpdate`, `apply_mount_attr_update`, `flags_from_mount_attrs`, `validate_mount_attrs`, `DetachedMountTree`, `OpenTree` | 20 |
 | `block` | [`block.rs`](../src/block.rs) | Contrato de dispositivo de bloques síncrono con escritura opcional; vista de partición | `BlockDevice`, `BLOCK_SIZE`, `SECTOR_SIZE`, `PartitionDevice` | 8 |
 | `partition` | [`partition.rs`](../src/partition.rs) | Parser de tabla primaria MBR/GPT con CRC32 y protective MBR | `read_partitions`, `read_partitions_with_capacity`, `Partition`, `PartitionKind` | 13 |
 | `tmpfs` | [`tmpfs/mod.rs`](../src/tmpfs/mod.rs), [`tmpfs/node.rs`](../src/tmpfs/node.rs), [`tmpfs/inode.rs`](../src/tmpfs/inode.rs), [`tmpfs/options.rs`](../src/tmpfs/options.rs) | Filesystem en RAM con directorios, ficheros, symlinks, FIFOs, hard links, metadatos mutables, xattrs `user.*`, sparse writes, truncado, rename vía take/put, `shared_writable` y opciones `mode=`/`size=` (modo octal; tamaño con K/M/G binario; contabilidad de bytes vivos de ficheros regulares con `ENOSPC`, `EFBIG` antes del cargo; tests en `tmpfs/tests.rs` y `tests/{options,size}.rs`) | `Tmpfs`, `TmpfsMountOptions`, `parse_mount_options`, `parse_octal_mode`, `parse_size`, `TMPFS_DEFAULT_ROOT_MODE`, `TMPFS_BLOCK_SIZE`, `TMPFS_MAX_FILE_SIZE`, `TMPFS_XATTR_BUDGET` | 38 |
 | `cpio_fs` | [`cpio_fs.rs`](../src/cpio_fs.rs) | Vista read-only del initramfs indexada por prefijo; `cache_sharable` | `CpioFs`, `CpioEntrySpec` | 8 |
-| `procfs` | [`procfs.rs`](../src/procfs.rs) | procfs con backend dinámico y fallback estático; control files `oom_score_adj`/`loginuid`/`uid_map`/`limits`/`proc_sys` (con `/proc/version` = `VERSION_LINE`, `ostype`/`osrelease`/`version` desde `kernel_abi::identity` y `net/ipv4/ping_group_range`); status con `CapInh`/`CapPrm`/`CapEff`/`CapBnd`/`CapAmb`; `/proc/<pid>/ns/{mnt,uts}` visibles en `lookup`/`readdir` (los enlaces mágicos `mnt:[id]`/`uts:[id]` los resuelve `kernel` en la resolución de paths y `access`) y `/proc/<pid>/exe` seguible por el VFS | `ProcFs`, `ProcBackend`, `ProcProcess`, `set_backend`, `clear_backend` | 24 |
+| `procfs` | [`procfs.rs`](../src/procfs.rs) | Contenedor VFS neutral con `ProcFs` y hook de raíz (`set_root_hook`/`clear_root_hook`); la vista Linux, `ProcBackend`/`ProcProcess`/formateadores/identidad y sus tests viven en `repos/abi-linux/src/linux_views/proc/` | `ProcFs`, `set_root_hook`, `clear_root_hook` | tests movidos a `abi-linux` |
 | `devfs` | [`devfs/mod.rs`](../src/devfs/mod.rs), [`devfs/nodes.rs`](../src/devfs/nodes.rs), [`devfs/block.rs`](../src/devfs/block.rs), [`devfs/links.rs`](../src/devfs/links.rs) | devtmpfs con nodos de carácter fijos (once, con `tty0` como alias de consola `4:0`) y dinámicos, metadata mutable (`set_mode`/`set_owner`), callbacks de consola, registro global de bloque y symlinks dinámicos (`/dev/log`) con colisiones coherentes, follow/nofollow en el VFS y `unlink` | `DevFs`, `set_console_io`, `ConsoleWrite`, `ConsoleRead`, `register_block_device`, `unregister_block_device`, `block_device`, `block_device_names`, `reset_block_devices`, `register_char_device`, `unregister_char_device`, `register_tpm_device`, `unregister_tpm_device`, `reset_char_devices`, `reset_symlinks` | 27 |
 | `char` | [`char.rs`](../src/char.rs) | Contrato de dispositivo de carácter, registro de mappings y tokens de página | `CharDevice`, `DeviceMapping`, `CharDirEntry` | 2 |
-| `devpts` | [`devpts.rs`](../src/devpts.rs) | Vista de `devpts` (`/dev/pts`, `ptmx` 5:2 y esclavos 136:N) sobre la capa PTY del kernel; metadata mutable de esclavos y mutaciones EROFS | `DevPtsFs`, `reset_slave_metadata` | 4 |
+| `devpts` | [`devpts.rs`](../src/devpts.rs) | Contenedor VFS neutral con hooks de raíz y reset de metadata de esclavo; la vista Linux (`/dev/pts`, `ptmx` 5:2, esclavos 136:N, encoding) y sus tests viven en `repos/abi-linux/src/linux_views/devpts/` | `DevPtsFs`, `set_root_hook`, `set_slave_reset_hook` | tests movidos a `abi-linux` |
 | `ext4` | [`ext4.rs`](../src/ext4.rs) | Estructuras on-disk de ext4, validación de geometría y sonda | `Ext4Superblock`, `Ext4Inode`, `Ext4ExtentHeader`, `Ext4Extent`, `Ext4ExtentIndex`, `probe`, `mount_ro`, `Ext4` | 7 |
-| `ext4_fs` | [`ext4_fs.rs`](../src/ext4_fs.rs), [`ext4_fs/device.rs`](../src/ext4_fs/device.rs), [`ext4_fs/block_cache/mod.rs`](../src/ext4_fs/block_cache/mod.rs), [`ext4_fs/dir_cache.rs`](../src/ext4_fs/dir_cache.rs), [`ext4_fs/inode.rs`](../src/ext4_fs/inode.rs), [`ext4_fs/inode_cache.rs`](../src/ext4_fs/inode_cache.rs), [`ext4_fs/meta.rs`](../src/ext4_fs/meta.rs), [`ext4_fs/error.rs`](../src/ext4_fs/error.rs) | Adaptador VFS sobre `libs/ext4-ro`: lectura, escritura RW cuando el bloque la soporta, namespace, `statfs` dinámico, caché de bloques LRU de 4 KiB por montaje (2 MiB, read-ahead, bypass de lecturas/escrituras grandes, escritura diferida con volcado coalescido en `barrier`), caché de inodos por handles vivos con `Weak<InodeSlot>` y `size` atómico, caché de directorios perezosa (LRU acotada a 16384 entradas, `Ready`/`Pending`/parciales, invalidada en `rename`), `MountContext` compartido y metadatos persistentes (`set_mode`/`set_owner`/`set_times` con `nlink`/`blocks`/`rdev`), `mknod`, xattrs persistentes (ibody/bloque externo, `security.capability`) y `sync`/`statfs` reales | `Ext4Fs`, `Ext4Device`, `Ext4Inode` (privado) | 46 |
+| `ext4_fs` | [`ext4_fs.rs`](../src/ext4_fs.rs), [`ext4_fs/device.rs`](../src/ext4_fs/device.rs), [`ext4_fs/block_cache/mod.rs`](../src/ext4_fs/block_cache/mod.rs), [`ext4_fs/dir_cache.rs`](../src/ext4_fs/dir_cache.rs), [`ext4_fs/inode.rs`](../src/ext4_fs/inode.rs), [`ext4_fs/inode_cache.rs`](../src/ext4_fs/inode_cache.rs), [`ext4_fs/meta.rs`](../src/ext4_fs/meta.rs), [`ext4_fs/error.rs`](../src/ext4_fs/error.rs) | Adaptador VFS sobre `libs/ext4-ro`: lectura, escritura RW cuando el bloque la soporta, namespace, `statfs` dinámico, caché de bloques LRU de 4 KiB por montaje (2 MiB, read-ahead, bypass de lecturas/escrituras grandes, escritura diferida con volcado coalescido en `barrier`), caché de inodos por handles vivos con `Weak<InodeSlot>` y `size` atómico, caché de directorios perezosa (LRU acotada a 16384 entradas, `Ready`/`Pending`/parciales, invalidada en `rename`), `MountContext` compartido y metadatos persistentes (`set_mode`/`set_owner`/`set_times` con `nlink`/`blocks`/`rdev`), `mknod`, xattrs persistentes (ibody/bloque externo, `security.capability`) y `sync`/`statfs` reales | `Ext4Fs`, `Ext4Device`, `Ext4Inode` (privado) | 44 |
 | `vfat` | [`vfat/mod.rs`](../src/vfat/mod.rs), [`vfat/dir.rs`](../src/vfat/dir.rs), [`vfat/name.rs`](../src/vfat/name.rs), [`vfat/inode.rs`](../src/vfat/inode.rs) | FAT12/FAT16/FAT32 read-write: BPB, LFN UTF-16LE, nombres 8.3, subdirectorios, create/unlink/rmdir/rename, clusters/FAT espejo, FSInfo, flush y `statfs`; sin xattrs, symlinks ni nodos especiales; `set_owner` en memoria del handle y `set_mode` refleja `READ_ONLY`; montable con `mount -t vfat`/`msdos`/`fat` | `VFatFs`, `VFatInode` | 6 |
 | `btrfs` | [`btrfs.rs`](../src/btrfs.rs) | Superbloque btrfs, validación y sonda | `BtrfsSuperblock`, `probe`, `mount_ro`, `Btrfs` | 7 |
+| `iso9660` | [`iso9660/mod.rs`](../src/iso9660/mod.rs), [`iso9660/inode.rs`](../src/iso9660/inode.rs) | Lector ISO9660 (Rock Ridge/Joliet) para el live Kavrion | `Iso9660Fs`, `IsoInode` | 4 |
+| `squashfs` | [`squashfs/mod.rs`](../src/squashfs/mod.rs), [`squashfs/inode.rs`](../src/squashfs/inode.rs) | Lector SquashFS (gzip/LZ4) para el live Kavrion | `SquashFs`, `SquashFsInode` | 6 |
 | `ninep` | [`ninep.rs`](../src/ninep.rs), [`ninep/proto.rs`](../src/ninep/proto.rs), [`ninep/inode.rs`](../src/ninep/inode.rs) | Cliente 9P2000.L read-write sobre `NinePChannel`: negociación, fids temporales, walk, read/readdir, getattr, clunk, create/mkdir/mknod/symlink/link/rename/unlink, write/truncate, setattr y mapeo de errores | `NinePFs`, `NinePInode`, `NinePChannel`, `Qid`, `MAX_MSIZE` | 22 |
 | `overlay` | [`overlay.rs`](../src/overlay.rs), [`overlay/copy.rs`](../src/overlay/copy.rs), [`overlay/links.rs`](../src/overlay/links.rs), [`overlay/xattr.rs`](../src/overlay/xattr.rs) | Overlay read/write sobre lower RO y upper RW con whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links y rename de ficheros | `OverlayFs`, `OverlayConfig`, `WHITEOUT_PREFIX`, `LOWER_INO_FLAG` | 39 |
-| `sysfs` | [`sysfs/mod.rs`](../src/sysfs/mod.rs), [`sysfs/catalog.rs`](../src/sysfs/catalog.rs), [`sysfs/input.rs`](../src/sysfs/input.rs), [`sysfs/net.rs`](../src/sysfs/net.rs), [`sysfs/attr.rs`](../src/sysfs/attr.rs), [`sysfs/node.rs`](../src/sysfs/node.rs), [`sysfs/uevent.rs`](../src/sysfs/uevent.rs), [`sysfs/replay_tests.rs`](../src/sysfs/replay_tests.rs), [`sysfs/tpm_tests.rs`](../src/sysfs/tpm_tests.rs) | sysfs sintético con clases tty/block/net/input/tpm/drm como symlinks a `/sys/devices/virtual/...`, `net` desde `NetDevicesHook` (`ifindex`/`iflink`/`type`/`addr_len`/`addr_assign_type`/`dev_id`/`flags`/`mtu`/`address`/`operstate`/`carrier`/`speed` y `INTERFACE`/`IFINDEX`), `input` desde `InputDevicesHook` (`event0..event7` con `dev`/`uevent`/`name`/`phys`/`uniq`/`properties`, `id/*` y `capabilities/{ev,key,rel,abs,msc,sw,led,snd}`), los cinco tty del replay, `tpm0` (`10:224`, `tpm_version_major=2`), `card0`/`renderD128` con padre virtio `device/`, `/sys/dev/{char,block}/MAJ:MIN` y `uevent` escribible con hook | `SysFs`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `clear_uevent_hook`, `InputDeviceInfo`, `InputAbsInfo`, `InputDevicesHook`, `set_input_devices_hook`, `clear_input_devices_hook`, `NetDeviceInfo`, `NetDevicesHook`, `set_net_devices_hook`, `clear_net_devices_hook` | 39 |
-| `cgroup2` | [`cgroup2/mod.rs`](../src/cgroup2/mod.rs), [`cgroup2/attr.rs`](../src/cgroup2/attr.rs), [`cgroup2/hooks.rs`](../src/cgroup2/hooks.rs), [`cgroup2/inode.rs`](../src/cgroup2/inode.rs), [`cgroup2/state.rs`](../src/cgroup2/state.rs) | cgroup v2 en memoria: atributos core, `memory.*`/`pids.*`/`cpu.*`, límites por nodo, PIDs/hilos deduplicados, `cgroup.events` (`populated`/`frozen`/`Removed`) con hook sin locks, `cpu.stat` con `CpuTimes` + hook, `Cgroup2Mount`/`CgroupHandle` con `add_cpu_usage`/`add_cpu_time`, `pids.events` estable, hooks de proceso y tests `tests/{attributes,memory,pids,tree,events,cpu}.rs` | `Cgroup2Fs`, `Cgroup2Mount`, `CgroupHandle`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `set_event_hook`, `clear_event_hook`, `CpuTimes`, `CpuStatHook`, `set_cpu_stat_hook`, `clear_cpu_stat_hook`, `set_process_hooks`, `clear_process_hooks`, `CurrentPid`, `PidExists`, `CONTROLLERS` | 23 |
+| `sysfs` | [`sysfs/mod.rs`](../src/sysfs/mod.rs), [`sysfs/fallback.rs`](../src/sysfs/fallback.rs), [`sysfs/input.rs`](../src/sysfs/input.rs), [`sysfs/net.rs`](../src/sysfs/net.rs), [`sysfs/uevent.rs`](../src/sysfs/uevent.rs), [`sysfs/drm_connectors.rs`](../src/sysfs/drm_connectors.rs), [`sysfs/vt.rs`](../src/sysfs/vt.rs) | Contenedor VFS neutral con `SysFs`, hook de raíz y contratos neutrales de proveedor (`InputDeviceInfo`/`NetDeviceInfo`/`DrmConnectorInfo`, `Uevent`, hooks de inventario/uevent/VT); la vista Linux (clases tty/block/net/input/tpm/drm, atributos, symlinks, uevent y tests) vive en `repos/abi-linux/src/linux_views/sysfs/`; el fallback mínimo (`ttyS0`/dev/char/226:0/uevent) queda para tests nativos | `SysFs`, `set_root_hook`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `InputDeviceInfo`, `InputDevicesHook`, `NetDeviceInfo`, `NetDevicesHook`, `set_input_devices_hook`, `set_net_devices_hook` | fallback mínimo |
+| `cgroup2` | [`cgroup2/mod.rs`](../src/cgroup2/mod.rs), [`cgroup2/hooks.rs`](../src/cgroup2/hooks.rs) | Contenedor `Cgroup2Fs` con hook de raíz y `hooks.rs` neutral (`CgroupEvent`, `CgroupEventKind`, `CpuTimes`, hooks de PID/CPU/eventos); el catálogo de atributos, controladores, estado, inodos y tests Linux viven en `repos/abi-linux/src/linux_views/cgroup2/` | `Cgroup2Fs`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `CpuTimes`, `CpuStatHook`, `set_event_hook`, `set_cpu_stat_hook`, `set_process_hooks`, `PidCgroupHook` | tests movidos a `abi-linux` |
 
-Total actual: **370 tests de host** en `src/` (los tests de imagen real de
-`ext4-ro` viven en `libs/ext4-ro/tests` y se ejecutan con el workspace). La
-caché de directorios de ext4 añadió 4 tests; el cambio de VFS/mount/tmpfs/
-permisos sumó 36 tests, cgroup2 pasó de 16 a 23 y la integración de `lo`/`eth0`
-en sysfs, `/proc/<pid>/ns` en procfs y `tty0` en devtmpfs añadió cobertura en
-esos módulos.
+Total actual: **280 tests de host** en `src/` de `kernel-fs` (los tests de
+imagen real de `ext4-ro` viven en `libs/ext4-ro/tests` y se ejecutan con el
+workspace; los tests de las vistas Linux se movieron a
+`repos/abi-linux/src/linux_views/`).
 
 ## Contratos con el kernel y reglas de dependencia
 
 Dependencias del crate:
 
 ```text
-kernel-fs -> kernel-abi   (Errno, Ino, Mode, OpenFlags, Off)
+kernel-fs -> kavrion-abi  (KvError, Ino, Mode, Timespec, OpenFlags, Off)
           -> kernel-core  (KernelError, KernelResult, SpinLock)
           -> ext4-ro      (path ../../libs/ext4-ro)
 ```
 
+`kernel-fs` consume el contrato neutral `kavrion_abi`, sin ABI Linux: errores
+semánticos `KvError`/`KernelError` (sin envoltorios de ABI Linux), tipos
+`Timespec`/`PeerCredentials`, flags `OpenFlags`/`AccessMode` y atributos de
+montaje neutrales (`RDONLY`, `NOSUID`, ... `ATIME_MASK`, `STRICTATIME`,
+`NOATIME`, `IDMAP`, `NOSYMFOLLOW`).
+
 Puntos de integración con `kernel`:
 
-- `kernel/src/vfs/` monta `/` (tmpfs), `/dev` (devtmpfs), `/proc`,
-  `/mnt` (ext4), `/host` (9p), `/overlay` y las vistas del initramfs en `/usr`,
-  `/lib` y `/lib64`; `mount` resuelve `ext4` por nombre con
-  `block_device_from_source` y `mount_9p` compone `NinePFs`.
+- `kernel/src/vfs/` (en `repos/services/src/vfs/`) monta `/` (tmpfs), `/dev`
+  (contenedor DevFs neutral), `/mnt` (ext4), `/host` (9p), `/overlay` y las
+  vistas del initramfs en `/usr`, `/lib` y `/lib64`; `vfs::init` ya no monta
+  ProcFs/SysFs/DevPtsFs/Cgroup2Fs, que se instalan desde el perfil compat con
+  `abi_linux::linux_views::install()` en los contenedores neutrales. `mount`
+  resuelve `ext4` por nombre con `block_device_from_source` y `mount_9p`
+  compone `NinePFs`.
 - `kernel/src/virtio_blk.rs` implementa `BlockDevice` sobre virtio-blk,
   expone `is_writable`/`write_blocks` con el camino `REQ_OUT` y registra
   `vda`/`vdaN` en devfs; el adaptador `Ext4Device` lo conecta con `ext4-ro`.
@@ -176,8 +201,10 @@ Contratos que no deben romperse:
   mediante `ext4-ro::Ext4::set_inode_*`/`set_xattr` (getters `uid`/`gid`/
   `atime`/`mtime`/`ctime` desde el `InodeSlot`; `EROFS` en RO).
 - `FileSystem::mount(source, flags)` devuelve el inodo raíz de una instancia.
-  `MountFlags` es interno del kernel; la traducción desde `MS_*` se hace en
-  `kernel/src/vfs/`.
+  `MountFlags` es neutral del VFS (incluye `NOSYMFOLLOW`); `MountRequest`/
+  `UmountRequest` son neutrales en services y la decodificación Linux
+  (`MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/`fsconfig`/`at`)
+  vive en `repos/abi-linux/src/dispatch/fs/{mount.rs,mount_api.rs}`.
 - `BlockDevice`: lecturas síncronas y escritura opcional (`is_writable`,
   `write_blocks` con default `EROFS`, `flush` no-op); buffer no vacío y
   múltiplo del tamaño de bloque. El registro de devfs publica cada dispositivo
@@ -223,7 +250,8 @@ Reglas de dependencia:
   crates externos.
 - Sin I/O de hardware, interrupciones, DMA ni syscalls; eso pertenece a
   `kernel-core`/`arch` y a `kernel`.
-- Las definiciones ABI de userspace viven en `kernel-abi`; aquí se consumen.
+- Los tipos, flags y errores neutrales viven en `kavrion-abi` (`kavrion_abi`),
+  sin ABI Linux; aquí se consumen y la traducción Linux queda fuera.
 
 ## Tests host y smokes QEMU
 
@@ -252,18 +280,18 @@ tests de integración de filesystem real no viven aquí.
 Smokes relevantes, desde la raíz del workspace:
 
 ```bash
-python3 repos/kernel-tests/qemu/ext4-smoke.py esp
-python3 repos/kernel-tests/qemu/ext4-rw-smoke.py esp
-python3 repos/kernel-tests/qemu/partition-smoke.py esp
-python3 repos/kernel-tests/qemu/overlay-smoke.py esp
-python3 repos/kernel-tests/qemu/fsmeta-smoke.py esp
-python3 repos/kernel-tests/qemu/fsat-smoke.py esp
-python3 repos/kernel-tests/qemu/xattrflock-smoke.py esp
-python3 repos/kernel-tests/qemu/mknod-smoke.py esp
-python3 repos/kernel-tests/qemu/9p-smoke.py esp
-python3 repos/kernel-tests/qemu/filemap-smoke.py esp
-bash repos/kernel-tests/qemu/boot-smoke.sh esp
-bash repos/kernel-tests/qemu/matrix-smoke.sh
+python3 repos/tests/qemu/ext4-smoke.py esp
+python3 repos/tests/qemu/ext4-rw-smoke.py esp
+python3 repos/tests/qemu/partition-smoke.py esp
+python3 repos/tests/qemu/overlay-smoke.py esp
+python3 repos/tests/qemu/fsmeta-smoke.py esp
+python3 repos/tests/qemu/fsat-smoke.py esp
+python3 repos/tests/qemu/xattrflock-smoke.py esp
+python3 repos/tests/qemu/mknod-smoke.py esp
+python3 repos/tests/qemu/9p-smoke.py esp
+python3 repos/tests/qemu/filemap-smoke.py esp
+bash repos/tests/qemu/boot-smoke.sh esp
+bash repos/tests/qemu/matrix-smoke.sh
 ```
 
 | Smoke | Qué valida | Requisitos |
@@ -284,7 +312,7 @@ bash repos/kernel-tests/qemu/matrix-smoke.sh
 `EXT4RW=1`, `PARTITION=1`), overlay si existe busybox (`OVERLAY=1`), 9p por defecto
 (`NINEP=1`) y fsmeta, fsat, xattrflock y mknod por defecto (`FSMETA=1`,
 `FSAT=1`, `XATTRFLOCK=1`, `MKNOD=1`); el valor `0` omite cada uno. Los smokes
-viven en `repos/kernel-tests`, no en este repo; no se debe crear un `tests/`
+viven en `repos/tests`, no en este repo; no se debe crear un `tests/`
 local.
 
 ## Límites, deuda y próximos pasos
@@ -416,8 +444,10 @@ Deuda y próximos pasos coherentes con F3:
    F3.1-b y F3.1-c y sobre la escritura real de 9p (F3.3-c), a la espera de
    la deuda de journal/caché de ext4 RW y de servidor TCP para el transporte de paquetes.
 
-Pendientes del workspace: la identidad Kavrion (`kernel-abi::identity`,
-`SYSNAME=Linux`, release `0.1.0-kavrion`), el tiempo de arranque (caché de
+Pendientes del workspace: la identidad Kavrion (`kavrion_abi::identity`,
+release `0.1.0-kavrion`; la identidad de `/proc` se instala desde
+`abi-linux/src/linux_views/` con `ProcIdentity`/`set_proc_identity`: `ostype`
+`Kavrion` en nativo y `Linux` en compat), el tiempo de arranque (caché de
 directorios de ext4; QEMU/OVMF/KVM de ~41 s a ~28 s de pared) y `xinstall`
 (validación post-instalación y autoinstalación `cidata`) quedaron cerrados el
 2026-12-17. El live Kavrion real (ISO9660/SquashFS/loop/overlay, initramfs live
@@ -455,8 +485,8 @@ release firmado y el hardware físico UEFI/Secure Boot/TPM.
   [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md):
   diseño, comportamiento por driver y límites.
 - [`estructura.md`](estructura.md): árbol, módulos y límites de dependencia.
-- En el workspace, `repos/kernel-tests/docs/` y
-  `repos/kernel-tests/qemu/README.md` documentan los smokes y sus requisitos.
+- En el workspace, `repos/tests/docs/` y
+  `repos/tests/qemu/README.md` documentan los smokes y sus requisitos.
 
 Al cambiar este repo:
 

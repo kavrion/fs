@@ -5,7 +5,6 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use kernel_abi::Errno;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::mount::{MountPoint, covering_mount};
@@ -20,7 +19,7 @@ use super::permissions::{AccessMode, Credentials, InodeMeta};
 ///
 /// Absolute symlink targets are anchored at the mount's target (the logical
 /// root of the snapshot); a target that stays outside that root fails with
-/// `EXDEV`. Targets that stay inside are walked within the snapshot. No
+/// `CrossDeviceLink`. Targets that stay inside are walked within the snapshot. No
 /// global VFS lock is required: the mount owns its root inode and target.
 pub fn walk_mount(mount: &MountPoint, path: &str) -> KernelResult<InodeRef> {
     walk_mount_with(mount, path, true, None)
@@ -38,7 +37,7 @@ pub fn walk_mount_as(
 /// Like [`walk_mount`] but does not follow a symlink in the final component.
 ///
 /// Intermediate symlinks are still followed. This is the snapshot equivalent
-/// of `lstat`/`readlink` resolution.
+/// of metadata or link reads that keep the final link unresolved.
 pub fn walk_mount_nofollow(mount: &MountPoint, path: &str) -> KernelResult<InodeRef> {
     walk_mount_with(mount, path, false, None)
 }
@@ -59,7 +58,7 @@ fn walk_mount_with(
     creds: Option<&Credentials>,
 ) -> KernelResult<InodeRef> {
     if !mount.covers(path) {
-        return Err(KernelError::Abi(Errno::EXDEV));
+        return Err(KernelError::CrossDeviceLink);
     }
     let target = mount.target();
     let logical = if path == target {
@@ -95,7 +94,7 @@ pub(crate) fn walk_path(
         return Err(KernelError::InvalidArgument);
     }
     if path.len() > path::MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if path.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -173,7 +172,7 @@ struct WalkFrame {
 /// Symlink targets are expanded in place: relative targets continue from the
 /// link's parent directory and absolute targets restart at `root_path`.
 /// `..` pops the tracked directory stack and is clamped at the root, so it can
-/// never escape it. More than [`path::MAX_SYMLINKS`] links yield `ELOOP`.
+/// never escape it. More than [`path::MAX_SYMLINKS`] links yield `SymlinkLoop`.
 ///
 /// When `creds` is present, every traversed directory requires search
 /// (`X`) permission before its next component is looked up.
@@ -191,7 +190,7 @@ fn walk_logical(
         return Err(KernelError::InvalidArgument);
     }
     if path.len() > path::MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if path.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -258,7 +257,7 @@ fn walk_logical(
         if child.file_type() == FileType::Symlink && (!last || follow_final) {
             links = links.saturating_add(1);
             if links > path::MAX_SYMLINKS {
-                return Err(KernelError::Abi(Errno::ELOOP));
+                return Err(KernelError::SymlinkLoop);
             }
             let target = read_link(&child)?;
             if target.starts_with('/') {
@@ -274,7 +273,7 @@ fn walk_logical(
 
         if !last {
             if !child.file_type().is_dir() {
-                return Err(KernelError::Abi(Errno::ENOTDIR));
+                return Err(KernelError::NotADirectory);
             }
             frames.push(WalkFrame {
                 logical: child_logical,
@@ -320,7 +319,7 @@ fn walk_linear(
             return Ok(None);
         }
         if name.len() > path::MAX_NAME_LEN {
-            return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+            return Err(KernelError::NameTooLong);
         }
         if let Some(creds) = creds
             && current.file_type().is_dir()
@@ -354,7 +353,7 @@ fn walk_linear(
             return Ok(Some((child, canonical)));
         }
         if !child.file_type().is_dir() {
-            return Err(KernelError::Abi(Errno::ENOTDIR));
+            return Err(KernelError::NotADirectory);
         }
         current = child;
     }
@@ -383,7 +382,7 @@ pub(crate) fn chroot_path(cwd: &str, path: &str) -> KernelResult<String> {
         return Err(KernelError::InvalidArgument);
     }
     if path.len() > path::MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     if path.as_bytes().contains(&0) {
         return Err(KernelError::InvalidArgument);
@@ -413,7 +412,7 @@ fn split_components(path: &str, out: &mut Vec<String>) -> KernelResult<()> {
             continue;
         }
         if component.len() > path::MAX_NAME_LEN {
-            return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+            return Err(KernelError::NameTooLong);
         }
         if component.as_bytes().contains(&0) {
             return Err(KernelError::InvalidArgument);
@@ -425,12 +424,12 @@ fn split_components(path: &str, out: &mut Vec<String>) -> KernelResult<()> {
 
 /// Read the payload of a symlink inode as a path string.
 fn read_link(inode: &InodeRef) -> KernelResult<String> {
-    let size = usize::try_from(inode.size()).map_err(|_| KernelError::Abi(Errno::ENAMETOOLONG))?;
+    let size = usize::try_from(inode.size()).map_err(|_| KernelError::NameTooLong)?;
     if size == 0 {
         return Err(KernelError::NotFound);
     }
     if size > path::MAX_PATH_LEN {
-        return Err(KernelError::Abi(Errno::ENAMETOOLONG));
+        return Err(KernelError::NameTooLong);
     }
     let mut buffer = alloc::vec![0u8; size];
     let read = inode.read(0, &mut buffer)?;
