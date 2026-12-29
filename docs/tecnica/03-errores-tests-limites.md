@@ -28,7 +28,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 | `tmpfs::tests::*` + `tmpfs/tests/{options,size}.rs` + `tmpfs/options.rs` | 38 | crear/leer/escribir, sparse, truncate, readdir, errores, identidad de caché, `shared_writable`/`cache_sharable`, `mknod` de ficheros/FIFOs y xattrs (`user.*`, flags, límites, hard links y `ENODATA`); parseo `mode=`/`size=` (octal, K/M/G binario, duplicados, inválidos), aplicación a la raíz, contabilidad de bytes vivos, `ENOSPC`, `EFBIG` antes del cargo, shrink/unlink/hard links, `with_mount_data` y timestamps con avance de reloj (`wall_clock_timespec`, create/write/truncate/set_times y mutaciones de directorio) |
 | `cpio_fs::tests::*` | 8 | índice por prefijo, inos deterministas, `cache_id`, symlinks, `EROFS` |
 | `procfs` (movido) | en `abi-linux` | Los tests de la vista `/proc` (backend dinámico, `self`, readlink, fallback, offsets, `EROFS`, VFS `ro`, `proc_sys`, `fdinfo`, nodos de login y `/proc/self/exe`) están en `repos/abi-linux/src/linux_views/proc/`. |
-| `devfs::tests::*` + `devfs::tests::symlink::*` + `devfs::nodes::tests::*` | 27 | árbol y modos de nodos (once nodos, con `tty0` de consola `4:0`), null/zero/full, random, callbacks de consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, `readdir` dinámico, validación de nombres y metadata mutable (`set_mode`/`set_owner`); 7 tests de symlinks (creación, payload, metadatos, follow/nofollow y cadenas en VFS, duplicados y colisiones en ambos sentidos, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0` (`10:224`) |
+| `devfs` (movido) | en `abi-linux` | Los tests de la vista devtmpfs (nodos, bloque, caracteres, metadata mutable y symlinks, 27 en total) están en `repos/abi-linux/src/linux_views/devfs/` (`tests.rs` y `tests/symlink.rs`); cubren árbol y modos de nodos (once nodos, con `tty0` de consola `4:0`), null/zero/full, random, callbacks de consola, `ENXIO`, mutaciones, registro de bloque y de carácter anidado, lectura por sectores, `EROFS`, `readdir` dinámico, validación de nombres y metadata mutable (`set_mode`/`set_owner`), 7 tests de symlinks (creación, payload, metadatos, follow/nofollow y cadenas en VFS, duplicados y colisiones en ambos sentidos, nombres/targets inválidos, poda en directorios dinámicos, `unlink`/`rmdir` y reset) y el test de `tpm0` (`10:224`). |
 | `devpts` (movido) | en `abi-linux` | Los tests de la vista `devpts` están en `repos/abi-linux/src/linux_views/devpts/`; `kernel-fs` conserva el contenedor/hooks. |
 | `char::tests::*` | 2 | tokens de mapping (retain/release por página) y validación de nombres |
 | `ext4::tests::*` | 7 | magic, geometría, offsets, extents, `mount_ro` |
@@ -44,7 +44,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 | `cgroup2` (movido) | en `abi-linux` | Los tests de la vista cgroup2 (atributos, `memory.*`/`pids.*`/`cpu.*`, eventos, handles y hooks) están en `repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el contenedor y `hooks.rs`. |
 | `block::tests::*` | 8 | CRC32, lectura por sectores/bloques, `PartitionDevice`, escritura reenviada y límites |
 | `partition::tests::*` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores |
-| **Total** | **280** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `abi-linux/src/linux_views/`) |
+| **Total** | **280** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `repos/abi-linux/src/linux_views/`) |
 
 ## 3. Limitaciones y próximos pasos
 
@@ -180,10 +180,12 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   (`NotSupported`, igual que el resto de drivers sintéticos), no modela
   `/sys/bus`, `device` ni hotplug; la clase `tpm` publica `tpm0` (`10:224`,
   `tpm_version_major=2`). El hook de re-emisión está registrado en
-  `kernel/src/net/uevent.rs`; el desajuste de IDs entre `statx` y
-  `/proc/self/mountinfo` está resuelto en `kernel/src/proc_backend.rs`, y los
-  bloqueos de `dev-ttyS0.device`/login (grupo netlink 2, `SCM_CREDENTIALS`,
-  unicast y API de montaje) están resueltos en `kernel`/`kernel-net`.
+  `repos/abi-linux/src/dispatch/net/netlink/uevent.rs`; el desajuste de IDs
+  entre `statx` y `/proc/self/mountinfo` está resuelto en
+  `repos/abi-linux/src/linux_views/proc/text.rs` (con el estado neutral de
+  procesos en `repos/services/src/proc_backend.rs`), y los bloqueos de
+  `dev-ttyS0.device`/login (grupo netlink 2, `SCM_CREDENTIALS`, unicast y API
+  de montaje) están resueltos en `repos/services`/`repos/abi-linux`/`repos/net`.
 - Límites del workspace que afectan a la capa de ficheros: btrfs real y LUKS
   quedan fuera del MVP; la identidad Kavrion (`kavrion_abi::identity`, release
   `0.1.0-kavrion`; `ostype` configurable con default `Kavrion` y `Linux` en
