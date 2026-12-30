@@ -16,16 +16,26 @@ kernel Arch ni `quiet`.
 > tests se movieron a `abi-linux`. `kernel-fs` (paquete `kernel-fs`,
 > repositorio `repos/fs`) queda con contenedores VFS neutrales, hooks
 > (`set_root_hook`, hooks de raíz/reset de devpts, `StaticLink`, `DevCatalog`,
-> snapshots sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks mínimos
-> (`sysfs/fallback.rs`, `devfs/catalog.rs`) para tests nativos;
+> snapshots sysfs/input/net/DRM/VT, hooks cgroup2) y fallbacks neutrales vacíos
+> (`sysfs/fallback.rs` = raíz vacía sin dispositivos; `devfs/catalog.rs` =
+> catálogo vacío con números a cero); el catálogo de dispositivos de test vive
+> en `repos/services/src/vfs/state/test_support.rs`. El catálogo Linux de
+> devtmpfs está en `repos/abi-linux/src/linux_views/devfs/` y el parser/validación
+> de `uevent` en `repos/abi-linux/src/linux_views/sysfs/uevent.rs`;
+> `kernel-fs::sysfs::uevent` solo conserva `Uevent`/`UeventAction`/hook `emit`.
 > `ProcIdentity`/`set_proc_identity`, `DevPtsConventions` y el resto de
 > contratos Linux viven en `abi-linux`. `vfs::init` ya no monta
 > ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo tmpfs/DevFs neutral). `MountFlags` es
 > neutral e incluye `NOSYMFOLLOW`; la decodificación Linux (`MS_*`/`MNT_*`/
 > `MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/`fsconfig`/`at`) vive en
-> `repos/abi-linux/src/dispatch/fs/`. La suite de host de `kernel-fs` es de
-> **280 tests**. Las descripciones de procfs/sysfs/devpts/cgroup2 de las
-> páginas técnicas documentan el comportamiento trasladado a `abi-linux`.
+> `repos/abi-linux/src/dispatch/fs/`. El identificador de dispositivo neutral
+> `vfs::device_number` empaqueta `(major << 32) | minor`; la conversión Linux
+> `st_dev`/`st_rdev` (`encode_linux_dev`) y la decodificación de `dev_t` en
+> `mknod` viven en `repos/abi-linux/src/dispatch/fs/meta.rs`. `tmpfs` usa default
+> raíz neutral `0o755` y el perfil Linux inyecta `mode=1777` en `sys_mount`
+> cuando falta. La suite de host de `kernel-fs` es de **285 tests**.
+> Las descripciones de procfs/sysfs/devpts/cgroup2 de las páginas técnicas
+> documentan el comportamiento trasladado a `abi-linux`.
 
 ## Qué es esta carpeta y cómo usarla
 
@@ -89,9 +99,9 @@ El README raíz es un índice breve. El contenido que alojaba está en:
 | Definir o revisar un namespace o atributo de montaje | [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) §montajes | `../src/mount/namespace.rs` (`MountNamespace`, `MountNamespaceRegistry`, `unshare_mount_namespace`), `../src/mount/attrs.rs` (`MountAttrUpdate`), `../src/mount/tree.rs` (`DetachedMountTree`, `OpenTree`) | `mount/tests.rs`, `mount/attrs.rs`, `vfs/tests/mount_api.rs` |
 | Comprobar permisos POSIX o usar credenciales | [`tecnica/01-arquitectura-y-vfs.md`](tecnica/01-arquitectura-y-vfs.md) §permisos | `../src/vfs/permissions.rs` (`Credentials`, `AccessMode`, `InodeMeta`, `check_*`), variantes `*_as` en `../src/vfs/registry.rs`/`walk.rs` | `vfs/permissions.rs`, `vfs/tests/permissions.rs` |
 | Parsear o aplicar `tmpfs mode=`/`size=` | [`tecnica/02-filesystems/01-tmpfs.md`](tecnica/02-filesystems/01-tmpfs.md) §tmpfs | `../src/tmpfs/options.rs`, `../src/tmpfs/mod.rs` (`TmpfsMountOptions`, `with_mount_data`, `apply_mount_options`) | `tmpfs/options.rs`, `tmpfs/tests/{options,size}.rs` |
-| Añadir un nodo a `/dev` | `estructura.md` §4 «Nuevo nodo especial»; [`tecnica/02-filesystems/02-procfs-devtmpfs.md`](tecnica/02-filesystems/02-procfs-devtmpfs.md) §devtmpfs | `../src/devfs/nodes.rs` (`NODES`, `DevKind`) y `../src/devfs/mod.rs` (`set_console_io`); symlinks en `../src/devfs/links.rs` | `cargo test -p abi-linux` (tests de la vista devfs); `boot-smoke.sh`/`interactive-smoke.py` |
+| Añadir un nodo a `/dev` | `estructura.md` §4 «Nuevo nodo especial»; [`tecnica/02-filesystems/02-procfs-devtmpfs.md`](tecnica/02-filesystems/02-procfs-devtmpfs.md) §devtmpfs | `../src/devfs/nodes.rs` (mecánica neutral y `DevKind`) y `../src/devfs/mod.rs` (`set_console_io`); catálogo Linux en `repos/abi-linux/src/linux_views/devfs/` (o catálogo de test en `repos/services/src/vfs/state/test_support.rs`); fallback neutral vacío en `../src/devfs/catalog.rs`; symlinks en `../src/devfs/links.rs` | `cargo test -p abi-linux` (tests de la vista devfs); `boot-smoke.sh`/`interactive-smoke.py` |
 | Registrar un dispositivo de bloque o depurar `/dev/vda1` | [`tecnica/02-filesystems/02-procfs-devtmpfs.md`](tecnica/02-filesystems/02-procfs-devtmpfs.md) §devtmpfs y [`03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md) §límites | `../src/devfs/block.rs` (`register_block_device`, `unregister_block_device`, `block_device`, `block_device_names`, `reset_block_devices`); publicación en `repos/services/src/virtio_blk.rs` | `cargo test -p abi-linux` (tests de la vista devfs); `partition-smoke.py` |
-| Montar o escribir en un share 9P2000.L | [`tecnica/02-filesystems/05-9p.md`](tecnica/02-filesystems/05-9p.md) §9p | `../src/ninep.rs`, `../src/ninep/proto.rs` y `../src/ninep/inode.rs` (`NinePFs`, `NinePInode`, `NinePChannel`, `Qid`); transporte en `repos/services/src/virtio_9p.rs` | `ninep::tests`; `9p-smoke.py` |
+| Montar o escribir en un share 9P2000.L | [`tecnica/02-filesystems/05-9p.md`](tecnica/02-filesystems/05-9p.md) §9p | `../src/ninep.rs`, `../src/ninep/{proto,wire,inode}.rs` (`NinePFs`, `NinePInode`, `NinePChannel`, `Qid`; `wire.rs` aísla constantes 9P2000.L y errores `Rlerror`); transporte en `repos/services/src/virtio_9p.rs` | `ninep::tests`; `9p-smoke.py` |
 | Exponer un dato nuevo en `/proc` | [`tecnica/02-filesystems/02-procfs-devtmpfs.md`](tecnica/02-filesystems/02-procfs-devtmpfs.md) §procfs | Contenedor/hook en `../src/procfs.rs` (`ProcFs`, `set_root_hook`); la vista Linux, `ProcBackend`/`ProcProcess` y formateadores viven en `repos/abi-linux/src/linux_views/proc/` | `cargo test -p abi-linux`; `boot-smoke.sh` |
 | Montar un disco ext4 (RO o RW) | [`tecnica/02-filesystems/04-ext4-vfat-btrfs.md`](tecnica/02-filesystems/04-ext4-vfat-btrfs.md) §ext4 | `../src/ext4_fs.rs`, `../src/ext4_fs/{device,block_cache,dir_cache,inode,inode_cache,meta}.rs` (`Ext4Fs`, `Ext4Device`, `Ext4Inode`, `DirCache`); `../src/block.rs` (`write_blocks`); `repos/services/src/virtio_blk.rs`, `repos/services/src/vfs/`; `ext4-ro` (`readdir_inode`) | `ext4_fs::tests`, `ext4_fs::block_cache::tests`, `ext4_fs::dir_cache::tests`, `ext4_fs::inode_cache::tests`, `ext4-smoke.py`, `ext4-rw-smoke.py`, `partition-smoke.py` |
 | Montar o escribir FAT12/16/32 | [`tecnica/02-filesystems/04-ext4-vfat-btrfs.md`](tecnica/02-filesystems/04-ext4-vfat-btrfs.md) §vfat | `../src/vfat/{mod,dir,name,inode}.rs` (`VFatFs`, `VFatInode`) | `vfat::tests`; `fsck.vfat -n`/`mtools` en host |
@@ -129,12 +139,12 @@ El README raíz es un índice breve. El contenido que alojaba está en:
 | `btrfs` | [`btrfs.rs`](../src/btrfs.rs) | Superbloque btrfs, validación y sonda | `BtrfsSuperblock`, `probe`, `mount_ro`, `Btrfs` | 7 |
 | `iso9660` | [`iso9660/mod.rs`](../src/iso9660/mod.rs), [`iso9660/inode.rs`](../src/iso9660/inode.rs) | Lector ISO9660 (Rock Ridge/Joliet) para el live Kavrion | `Iso9660Fs`, `IsoInode` | 4 |
 | `squashfs` | [`squashfs/mod.rs`](../src/squashfs/mod.rs), [`squashfs/inode.rs`](../src/squashfs/inode.rs) | Lector SquashFS (gzip/LZ4) para el live Kavrion | `SquashFs`, `SquashFsInode` | 6 |
-| `ninep` | [`ninep.rs`](../src/ninep.rs), [`ninep/proto.rs`](../src/ninep/proto.rs), [`ninep/inode.rs`](../src/ninep/inode.rs) | Cliente 9P2000.L read-write sobre `NinePChannel`: negociación, fids temporales, walk, read/readdir, getattr, clunk, create/mkdir/mknod/symlink/link/rename/unlink, write/truncate, setattr y mapeo de errores | `NinePFs`, `NinePInode`, `NinePChannel`, `Qid`, `MAX_MSIZE` | 22 |
+| `ninep` | [`ninep.rs`](../src/ninep.rs), [`ninep/proto.rs`](../src/ninep/proto.rs), [`ninep/wire.rs`](../src/ninep/wire.rs), [`ninep/inode.rs`](../src/ninep/inode.rs) | Cliente 9P2000.L read-write sobre `NinePChannel`: negociación, fids temporales, walk, read/readdir, getattr, clunk, create/mkdir/mknod/symlink/link/rename/unlink, write/truncate, setattr; `wire.rs` aísla constantes 9P2000.L y tabla `Rlerror` (`map_wire_error`) como codec de protocolo | `NinePFs`, `NinePInode`, `NinePChannel`, `Qid`, `MAX_MSIZE` | 22 |
 | `overlay` | [`overlay.rs`](../src/overlay.rs), [`overlay/copy.rs`](../src/overlay/copy.rs), [`overlay/links.rs`](../src/overlay/links.rs), [`overlay/xattr.rs`](../src/overlay/xattr.rs) | Overlay read/write sobre lower RO y upper RW con whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links y rename de ficheros | `OverlayFs`, `OverlayConfig`, `WHITEOUT_PREFIX`, `LOWER_INO_FLAG` | 39 |
-| `sysfs` | [`sysfs/mod.rs`](../src/sysfs/mod.rs), [`sysfs/fallback.rs`](../src/sysfs/fallback.rs), [`sysfs/input.rs`](../src/sysfs/input.rs), [`sysfs/net.rs`](../src/sysfs/net.rs), [`sysfs/uevent.rs`](../src/sysfs/uevent.rs), [`sysfs/drm_connectors.rs`](../src/sysfs/drm_connectors.rs), [`sysfs/vt.rs`](../src/sysfs/vt.rs) | Contenedor VFS neutral con `SysFs`, hook de raíz y contratos neutrales de proveedor (`InputDeviceInfo`/`NetDeviceInfo`/`DrmConnectorInfo`, `Uevent`, hooks de inventario/uevent/VT); la vista Linux (clases tty/block/net/input/tpm/drm, atributos, symlinks, uevent y tests) vive en `repos/abi-linux/src/linux_views/sysfs/`; el fallback mínimo (`ttyS0`/dev/char/226:0/uevent) queda para tests nativos | `SysFs`, `set_root_hook`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `InputDeviceInfo`, `InputDevicesHook`, `NetDeviceInfo`, `NetDevicesHook`, `set_input_devices_hook`, `set_net_devices_hook` | fallback mínimo |
+| `sysfs` | [`sysfs/mod.rs`](../src/sysfs/mod.rs), [`sysfs/fallback.rs`](../src/sysfs/fallback.rs), [`sysfs/input.rs`](../src/sysfs/input.rs), [`sysfs/net.rs`](../src/sysfs/net.rs), [`sysfs/uevent.rs`](../src/sysfs/uevent.rs), [`sysfs/drm_connectors.rs`](../src/sysfs/drm_connectors.rs), [`sysfs/vt.rs`](../src/sysfs/vt.rs) | Contenedor VFS neutral con `SysFs`, hook de raíz y contratos neutrales de proveedor (`InputDeviceInfo`/`NetDeviceInfo`/`DrmConnectorInfo`, `Uevent`, hooks de inventario/uevent/VT); `fallback.rs` es una raíz vacía de solo lectura y `uevent.rs` solo conserva `Uevent`/`UeventAction`/hook `emit`; la vista Linux (clases tty/block/net/input/tpm/drm, atributos, symlinks, parser/validación de `uevent` y tests) vive en `repos/abi-linux/src/linux_views/sysfs/` | `SysFs`, `set_root_hook`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `InputDeviceInfo`, `InputDevicesHook`, `NetDeviceInfo`, `NetDevicesHook`, `set_input_devices_hook`, `set_net_devices_hook` | fallback neutral vacío |
 | `cgroup2` | [`cgroup2/mod.rs`](../src/cgroup2/mod.rs), [`cgroup2/hooks.rs`](../src/cgroup2/hooks.rs) | Contenedor `Cgroup2Fs` con hook de raíz y `hooks.rs` neutral (`CgroupEvent`, `CgroupEventKind`, `CpuTimes`, hooks de PID/CPU/eventos); el catálogo de atributos, controladores, estado, inodos y tests Linux viven en `repos/abi-linux/src/linux_views/cgroup2/` | `Cgroup2Fs`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `CpuTimes`, `CpuStatHook`, `set_event_hook`, `set_cpu_stat_hook`, `set_process_hooks`, `PidCgroupHook` | tests movidos a `abi-linux` |
 
-Total actual: **280 tests de host** en `src/` de `kernel-fs` (los tests de
+Total actual: **285 tests de host** en `src/` de `kernel-fs` (los tests de
 imagen real de `ext4-ro` viven en `libs/ext4-ro/tests` y se ejecutan con el
 workspace; los tests de las vistas Linux se movieron a
 `repos/abi-linux/src/linux_views/`).
@@ -220,6 +230,11 @@ Contratos que no deben romperse:
   `9P2000.L` y adjunta el `tag` como raíz. Los mensajes malformados se
   convierten en `Corrupted`, nunca en pánico, y el cliente envía `Twrite` con
   el troceado de `msize - 23`.
+- `Inode::rdev`: el identificador de dispositivo es neutral (`vfs::device_number`
+  empaqueta `(major << 32) | minor`); la vista del kernel la traduce a
+  `st_dev`/`st_rdev` Linux con `encode_linux_dev` y `mknod`/`mknodat` Linux
+  decodifican `dev_t` a `device_number` en
+  `repos/abi-linux/src/dispatch/fs/meta.rs`.
 - `Inode::cache_id`: solo tmpfs, ext4 y CpioFs exponen identidad de caché;
   devfs, procfs, sysfs, overlay y 9p devuelven `None`. Los hard links de tmpfs
   comparten el mismo `cache_id`; los cambios de metadata no invalidan páginas.

@@ -269,8 +269,9 @@ pub(super) enum NodeData {
     /// address; the inode only materialises `S_IFSOCK` for `stat`/`chmod`/
     /// `unlink`.
     Socket,
-    /// Character or block device node created by `mknod(2)`; the mode type
-    /// bits say which kind and the payload carries the encoded `dev_t`.
+    /// Character or block device node created by a device-node operation; the
+    /// mode type bits say which kind and the payload carries the packed
+    /// neutral device identifier.
     Device(u64),
 }
 

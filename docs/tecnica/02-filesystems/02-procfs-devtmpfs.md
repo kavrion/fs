@@ -79,9 +79,16 @@ La raíz fija incluye enlaces simbólicos estándar `/dev/fd -> /proc/self/fd`
 y `/dev/stdin|stdout|stderr -> /proc/self/fd/{0,1,2}`; son nodos estáticos del
 árbol (no consumen la tabla de enlaces dinámicos como `/dev/log`).
 
-`DevFs::mount` reconstruye en cada llamada un árbol fijo de once nodos de
-carácter bajo un `DevDirectory` raíz (`S_IFDIR | 0o755`, inodo 1), más los
-directorios estáticos `pts/` (`0o755`) y `shm/` (`0o1777`). Los dispositivos de
+El contenedor neutral `DevFs` construye el árbol con el catálogo que instale
+un proveedor mediante `DevCatalog`; sin proveedor, el fallback de
+`devfs/catalog.rs` está vacío (sin nodos, directorios ni números) y
+`block_major = 0`. La vista Linux (`repos/abi-linux/src/linux_views/devfs/`)
+instala el catálogo de once nodos de carácter (`null`, `zero`, `full`,
+`random`, `urandom`, `console`, `tty`, `tty0`, `ttyS0`, `tty1`, `ptmx`), los
+directorios `pts/` (`0o755`) y `shm/` (`0o1777`), y los enlaces estándar
+`/dev/fd|stdin|stdout|stderr`; el catálogo de test para host vive en
+`repos/services/src/vfs/state/test_support.rs`. El árbol que describe esta
+sección y la tabla siguiente es el de la vista Linux. Los dispositivos de
 bloque, los nodos de carácter dinámicos y los symlinks no están en ese árbol
 fijo: se resuelven desde registros globales independientes del montaje.
 
@@ -89,11 +96,14 @@ El contenedor neutral se reparte en `repos/fs/src/devfs/mod.rs` (fachada,
 `DeviceMeta`, consola, `DevFs` y re-exports), `repos/fs/src/devfs/nodes.rs`
 (árbol fijo, caracteres dinámicos, `lookup`/`readdir` y mutaciones de
 directorio), `repos/fs/src/devfs/block.rs` (registro global de bloque) y
-`repos/fs/src/devfs/links.rs` (tabla global de symlinks). Los tests de la vista
+`repos/fs/src/devfs/links.rs` (tabla global de symlinks); `repos/fs/src/devfs/catalog.rs`
+aporta el hook y el fallback vacío. Los tests de la vista Linux
 viven en `repos/abi-linux/src/linux_views/devfs/tests.rs` y
 `repos/abi-linux/src/linux_views/devfs/tests/symlink.rs`. El catálogo Linux
 completo (once nodos fijos, modos, mayores/menores, `pts`/`shm` y enlaces
-estándar) también vive en `repos/abi-linux/src/linux_views/devfs/`.
+estándar) también vive en `repos/abi-linux/src/linux_views/devfs/`; el
+contenedor neutral no sintetiza nombres ni números (`devfs/catalog.rs` vacío) y
+el catálogo de test está en `repos/services/src/vfs/state/test_support.rs`.
 
 | Nodo | Modo | `read` | `write` |
 |---|---|---|---|

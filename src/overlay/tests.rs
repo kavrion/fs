@@ -858,8 +858,51 @@ impl Inode for XattrlessRoot {
     }
 }
 
+struct FailingXattrRoot(InodeRef);
+
+impl Inode for FailingXattrRoot {
+    fn ino(&self) -> Ino {
+        self.0.ino()
+    }
+    fn mode(&self) -> Mode {
+        self.0.mode()
+    }
+    fn size(&self) -> u64 {
+        self.0.size()
+    }
+    fn uid(&self) -> u32 {
+        self.0.uid()
+    }
+    fn gid(&self) -> u32 {
+        self.0.gid()
+    }
+    fn atime(&self) -> kavrion_abi::types::Timespec {
+        self.0.atime()
+    }
+    fn mtime(&self) -> kavrion_abi::types::Timespec {
+        self.0.mtime()
+    }
+    fn file_type(&self) -> crate::vfs::FileType {
+        self.0.file_type()
+    }
+    fn lookup(&self, name: &str) -> KernelResult<InodeRef> {
+        self.0
+            .lookup(name)
+            .map(|child| Arc::new(Self(child)) as InodeRef)
+    }
+    fn readdir(&self) -> KernelResult<Vec<crate::vfs::DirEntry>> {
+        self.0.readdir()
+    }
+    fn read(&self, offset: u64, buffer: &mut [u8]) -> KernelResult<usize> {
+        self.0.read(offset, buffer)
+    }
+    fn list_xattrs(&self) -> KernelResult<Vec<alloc::string::String>> {
+        Err(KernelError::Corrupted)
+    }
+}
+
 #[test]
-fn copy_up_rolls_back_when_lower_xattrs_cannot_be_copied() {
+fn copy_up_with_lower_without_xattr_support_succeeds() {
     let lower_fs = Tmpfs::new();
     let upper_fs = Tmpfs::new();
     let work_fs = Tmpfs::new();
@@ -871,11 +914,26 @@ fn copy_up_rolls_back_when_lower_xattrs_cannot_be_copied() {
     let fs = OverlayFs::new(wrapped, upper_fs.root(), work_fs.root()).unwrap();
     let root = fs.mount("overlay", MountFlags::empty()).unwrap();
     let hello = root.lookup("hello.txt").unwrap();
-    assert_eq!(
-        hello.write(0, b"X").err().unwrap(),
-        KernelError::OperationNotSupported
-    );
-    assert!(hello.get_xattr("user.x").is_err());
+    assert_eq!(hello.write(0, b"X").unwrap(), 1);
+    assert_eq!(hello.read(0, &mut [0u8; 5]).unwrap(), 5);
+    assert!(upper_fs.root().lookup("hello.txt").is_ok());
+}
+
+#[test]
+fn copy_up_rolls_back_when_lower_xattr_read_fails() {
+    let lower_fs = Tmpfs::new();
+    let upper_fs = Tmpfs::new();
+    let work_fs = Tmpfs::new();
+    let lower_root = lower_fs.root();
+    let hello = lower_root.create("hello.txt", Mode::new(0o644)).unwrap();
+    hello.write(0, b"lower").unwrap();
+    hello.set_xattr("user.x", b"v", 0).unwrap();
+
+    let wrapped: InodeRef = Arc::new(FailingXattrRoot(lower_root));
+    let fs = OverlayFs::new(wrapped, upper_fs.root(), work_fs.root()).unwrap();
+    let root = fs.mount("overlay", MountFlags::empty()).unwrap();
+    let hello = root.lookup("hello.txt").unwrap();
+    assert_eq!(hello.write(0, b"X").err().unwrap(), KernelError::Corrupted);
     assert!(upper_fs.root().lookup("hello.txt").is_err());
     assert!(upper_fs.root().lookup(".wh.hello.txt").is_err());
 }

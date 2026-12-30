@@ -1,7 +1,8 @@
 //! btrfs on-disk structures and read-only mount probe.
 //!
-//! X Linux keeps `/` in `@` and `/home` in `@home`; reading those subvolumes
-//! requires chunk/root/extent trees and is not implemented yet. This module
+//! All constants and field layouts here are btrfs filesystem-format
+//! definitions rather than a userspace ABI contract. Reading subvolumes
+//! requires chunk/root/extent trees and is not implemented yet; this module
 //! decodes the superblock prefix and refuses the mount after validation.
 
 use kernel_core::{KernelError, KernelResult};
@@ -321,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn abi_layout() {
+    fn superblock_layout_is_filesystem_format() {
         assert_eq!(core::mem::size_of::<BtrfsSuperblock>(), 200);
         assert_eq!(
             core::mem::offset_of!(BtrfsSuperblock, magic),

@@ -1,11 +1,10 @@
 //! Neutral synthetic sysfs mount container.
 //!
-//! The Linux device-model tree (classes, attributes, symlinks, uevent nodes
-//! and catalogs) lives in `abi-linux/src/linux_views/sysfs` and is installed
-//! through [`set_root_hook`]. Without a provider this crate keeps only a
-//! compact neutral fallback directory used by early boot and host tests; all
-//! provider hook contracts (input, net, DRM, VT, uevent) remain neutral
-//! service interfaces.
+//! The device-model tree (classes, attributes, symlinks, event nodes and
+//! catalogs) is provided by the active ABI personality and installed through
+//! [`set_root_hook`]. Without a provider this crate exposes an empty read-only
+//! root directory; all provider hook contracts (input, net, DRM, VT, uevent)
+//! remain neutral service interfaces.
 
 use kernel_core::KernelResult;
 use kernel_core::sync::SpinLock;
@@ -21,14 +20,20 @@ pub mod uevent;
 mod vt;
 
 pub use self::drm_connectors::{
-    DrmConnectorInfo, DrmConnectorsHook, clear_drm_connectors_hook, set_drm_connectors_hook,
+    DrmConnectionState, DrmConnectorInfo, DrmConnectorType, DrmConnectorsHook, DrmDpms,
+    clear_drm_connectors_hook, set_drm_connectors_hook,
 };
 pub use self::input::{
-    INPUT_ABS_COUNT, INPUT_KEY_WORDS, InputAbsInfo, InputDeviceInfo, InputDevicesHook,
-    clear_input_devices_hook, set_input_devices_hook,
+    InputAbsInfo, InputBitmap, InputDeviceInfo, InputDevicesHook, clear_input_devices_hook,
+    set_input_devices_hook,
 };
-pub use self::net::{NetDeviceInfo, NetDevicesHook, clear_net_devices_hook, set_net_devices_hook};
-pub use self::uevent::{Uevent, UeventAction, UeventHook, clear_uevent_hook, set_uevent_hook};
+pub use self::net::{
+    NetDeviceInfo, NetDeviceType, NetDevicesHook, NetLinkFlags, NetOperState,
+    clear_net_devices_hook, set_net_devices_hook,
+};
+pub use self::uevent::{
+    Uevent, UeventAction, UeventHook, clear_uevent_hook, emit as emit_uevent, set_uevent_hook,
+};
 pub use self::vt::{VtActiveHook, clear_vt_active_hook, set_vt_active_hook};
 
 /// Provider factory returning the root inode of an installed sysfs view.
@@ -61,12 +66,12 @@ pub fn drm_connectors_snapshot() -> Option<alloc::vec::Vec<DrmConnectorInfo>> {
     drm_connectors::snapshot()
 }
 
-/// Active VT name reported by the installed hook.
-pub fn vt_active_tty() -> Option<alloc::string::String> {
-    vt::active_tty()
+/// Active VT number reported by the installed hook.
+pub fn vt_active() -> Option<u16> {
+    vt::active_vt()
 }
 
-/// Neutral sysfs container; the Linux profile installs the device model.
+/// Neutral sysfs container; a compatibility profile installs the device model.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SysFs;
 

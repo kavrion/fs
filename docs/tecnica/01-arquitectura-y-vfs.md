@@ -1,12 +1,15 @@
 # kernel-fs — arquitectura y VFS
 
-> **Actualización 2026-12-29:** `kernel-fs` (280 tests) mantiene la mecánica
+> **Actualización 2026-12-29:** `kernel-fs` (285 tests) mantiene la mecánica
 > VFS neutral, paths/montajes (con `MountFlags`/`MountRequest`/`UmountRequest`
-> neutrales y `NOSYMFOLLOW`) y dev_t neutral (`device_number`/`device_parts`).
+> neutrales y `NOSYMFOLLOW`) e identificador de dispositivo neutral
+> (`device_number`/`device_parts`, empaquetado `(major << 32) | minor`).
 > Las vistas Linux `/proc`, `/sys`, cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg`
 > viven en `repos/abi-linux/src/linux_views/` y se instalan por hooks; la
 > decodificación `MS_*`/`MNT_*`/`MOUNT_ATTR_*`/`MOVE_MOUNT_*`/`OPEN_TREE_*`/
-> `fsconfig`/`at` vive en `repos/abi-linux/src/dispatch/fs/`. Las secciones
+> `fsconfig`/`at` vive en `repos/abi-linux/src/dispatch/fs/`; la conversión
+> Linux `st_dev`/`st_rdev` (`encode_linux_dev`) y la decodificación de `dev_t`
+> en `mknod` viven en `repos/abi-linux/src/dispatch/fs/meta.rs`. Las secciones
 > siguientes describen los contratos VFS y de montaje vigentes.
 
 Volver al [índice](../tecnica.md).
@@ -56,15 +59,15 @@ kernel para `statx` y `/proc/<pid>/fdinfo`.
 | `tmpfs` | `mod.rs` (fachada y `FileSystem`), `node.rs` (almacén y contabilidad `TmpAccounting`), `inode.rs` (operaciones `Inode`), `options.rs` (`mode=`/`size=`) y tests |
 | `cpio_fs` | Initramfs read-only indexado por prefijo (`CpioFs`, `CpioEntrySpec`) |
 | `ext4` | Estructuras on-disk y `probe`/`mount_ro` |
-| `ext4_fs` | Adaptador VFS de `ext4-ro`: `Ext4Fs`, `Ext4Device` con caché de bloques por montaje (write-back por barrera y coalescencia en `block_cache/`), `Ext4Inode` con `MountContext` compartido (estado, inodos, directorios, `fs_id`, `writable`), APIs `*_at` por inodo, caché de inodo con `Weak<InodeSlot>` (`inode_cache.rs`), caché de directorios perezosa LRU de 16384 entradas (`dir_cache.rs`) y helpers de metadatos persistentes (`meta.rs`: modo, tiempos, `dev_t`, errores xattr) |
+| `ext4_fs` | Adaptador VFS de `ext4-ro`: `Ext4Fs`, `Ext4Device` con caché de bloques por montaje (write-back por barrera y coalescencia en `block_cache/`), `Ext4Inode` con `MountContext` compartido (estado, inodos, directorios, `fs_id`, `writable`), APIs `*_at` por inodo, caché de inodo con `Weak<InodeSlot>` (`inode_cache.rs`), caché de directorios perezosa LRU de 16384 entradas (`dir_cache.rs`) y helpers de metadatos persistentes (`meta.rs`: modo, tiempos, codificación neutral de `(major, minor)` al campo de dispositivo ext4 y errores xattr) |
 | `vfat` | FAT12/FAT16/FAT32 read-write sobre `BlockDevice`: BPB, LFN UTF-16LE, subdirectorios, create/unlink/rmdir/rename, FAT espejo, FSInfo/flush y `statfs` (`vfat/{mod,dir,name,inode}.rs`) |
 | `devpts` | Vista `/dev/pts` sobre la capa PTY nativa: `DevPtsFs`, `ptmx` 5:2, esclavos 136:N con metadata mutable y mutaciones EROFS (`devpts.rs`) |
-| `ninep` | Cliente 9P2000.L read-write: `NinePFs`, `NinePInode`, `NinePChannel`, fids y mensajes (`ninep/proto.rs`, `ninep/inode.rs`) |
+| `ninep` | Cliente 9P2000.L read-write: `NinePFs`, `NinePInode`, `NinePChannel`, fids y mensajes (`ninep/proto.rs`, `ninep/wire.rs` con constantes/errores de protocolo, `ninep/inode.rs`) |
 | `btrfs` | Superbloque, `probe`/`mount_ro` |
 | `overlay` | Overlay read/write: merge, whiteouts, copy-up de datos/metadatos/xattrs, symlinks, hard links y rename de ficheros (`overlay/copy.rs`, `overlay/links.rs`, `overlay/xattr.rs`) |
-| `procfs` | procfs con backend dinámico (`ProcBackend`), `fdinfo`, nodos de login (`loginuid`/`uid_map`/`limits`), `/proc/<pid>/ns/{mnt,uts}` (enlaces mágicos resueltos por `kernel`) y fallback estático |
-| `sysfs` | Árbol sintético de dispositivos con symlinks de clase, `lo`/`eth0` en `net`, `/sys/dev`, atributos y `uevent` escribible con hook |
-| `devfs` | devtmpfs con nodos de carácter (incluido `tty0` como alias de consola `4:0`), callbacks de consola, registro global de dispositivos de bloque (`S_IFBLK`), caracteres dinámicos y symlinks dinámicos (`devfs/mod.rs`, `devfs/nodes.rs`, `devfs/block.rs`, `devfs/links.rs`) |
+| `procfs` | En la vista Linux (`abi-linux/src/linux_views/proc/`): procfs con backend dinámico (`ProcBackend`), `fdinfo`, nodos de login (`loginuid`/`uid_map`/`limits`), `/proc/<pid>/ns/{mnt,uts}` (enlaces mágicos resueltos por `kernel`) y fallback estático; `kernel-fs` conserva el contenedor `ProcFs`/hook |
+| `sysfs` | Contenedor neutral con `SysFs`/hook de raíz y fallback vacío (`fallback.rs`); `uevent.rs` solo conserva modelo `Uevent` y hook `emit`. La vista Linux (árbol, symlinks de clase, `lo`/`eth0`, `/sys/dev`, atributos y parser/validación de `uevent`) está en `repos/abi-linux/src/linux_views/sysfs/`. |
+| `devfs` | Contenedor neutral de devtmpfs con catálogo inyectable (`DevCatalog`) y fallback vacío sin números; callbacks de consola, registro global de bloque/carácter y symlinks dinámicos (`devfs/mod.rs`, `devfs/nodes.rs`, `devfs/block.rs`, `devfs/links.rs`). El catálogo Linux de 11 nodos fijos (incluido `tty0`, `4:0`) está en `repos/abi-linux/src/linux_views/devfs/` y el de test en `repos/services/src/vfs/state/test_support.rs`. |
 
 ### Permisos POSIX y `Vfs` con credenciales
 
@@ -120,7 +123,7 @@ El trait `Inode` expone tres capas:
   sí los soporta devuelve `ENODATA`.
 
 `tmpfs` implementa las mutaciones (incluido `mknod` de REG/FIFO/char/block/
-socket con `dev_t`), los getters y los xattrs (`user.*`); `cpio` conserva los
+socket con `device_number` neutral), los getters y los xattrs (`user.*`); `cpio` conserva los
 defaults read-only; `ext4` implementa getters sobre el `InodeSlot` cacheado
 (refrescado en `lookup` y tras mutaciones) y persiste `set_mode`/`set_owner`/
 `set_times`, `mknod` y xattrs con `ext4-ro::Ext4::set_inode_*`/`set_xattr`

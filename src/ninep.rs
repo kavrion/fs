@@ -30,6 +30,7 @@
 
 mod inode;
 mod proto;
+mod wire;
 
 #[cfg(test)]
 mod tests;

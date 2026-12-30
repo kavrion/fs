@@ -87,8 +87,8 @@ impl DevFs {
     /// Publish the provider TPM character node when its catalog defines one.
     ///
     /// The node is created only when the kernel TPM driver calls this after a
-    /// successful probe. Without an installed Linux catalog this returns
-    /// `NotSupported` and no `/dev/tpm0` node is created.
+    /// successful probe. Without an installed provider catalog this returns
+    /// `NotSupported` and no TPM node is created.
     pub fn register_tpm_device(device: Arc<dyn CharDevice>) -> KernelResult<()> {
         let Some(tpm) = catalog::catalog().tpm else {
             return Err(KernelError::NotSupported);
@@ -268,6 +268,10 @@ impl Inode for DevInode {
             FixedKind::Null | FixedKind::Zero | FixedKind::Random => Ok(data.len()),
             FixedKind::Ptmx => Err(KernelError::NoSuchDeviceOrAddress),
         }
+    }
+
+    fn is_terminal(&self) -> bool {
+        matches!(self.kind, FixedKind::Console)
     }
 }
 

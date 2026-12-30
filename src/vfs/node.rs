@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use kavrion_abi::flags::OpenFlags;
 use kavrion_abi::types::Timespec;
@@ -110,22 +110,53 @@ pub fn next_fs_id() -> u64 {
 /// Callback invoked after a writable inode changes.
 pub type ModifyHook = fn(CacheId);
 
-static MODIFY_HOOK: SpinLock<Option<ModifyHook>> = SpinLock::new(None);
+/// Installed-hook state kept in a typed enum behind the registration lock.
+#[derive(Clone, Copy)]
+enum ModifyHookSlot {
+    None,
+    Installed(ModifyHook),
+}
+
+const HOOK_ABSENT: u8 = 0;
+const HOOK_INSTALLED: u8 = 1;
+
+/// Fast lock-free presence flag for the common no-hook path.
+static MODIFY_HOOK_STATE: AtomicU8 = AtomicU8::new(HOOK_ABSENT);
+static MODIFY_HOOK: SpinLock<ModifyHookSlot> = SpinLock::new(ModifyHookSlot::None);
 
 /// Install the page-cache invalidation hook.
 ///
 /// The kernel installs it once when the page cache is enabled. Tests replace
-/// it temporarily and restore it to `None` afterwards.
+/// it temporarily and restore it to `None` afterwards. The typed slot is
+/// published under the lock before the atomic presence flag is released, so
+/// readers that observe `HOOK_INSTALLED` see the matching callback.
 pub fn set_modify_hook(hook: ModifyHook) {
-    *MODIFY_HOOK.lock() = Some(hook);
+    let mut slot = MODIFY_HOOK.lock();
+    *slot = ModifyHookSlot::Installed(hook);
+    MODIFY_HOOK_STATE.store(HOOK_INSTALLED, Ordering::Release);
+}
+
+/// Remove the installed modify hook (tests restore the empty state).
+#[cfg(test)]
+pub(crate) fn clear_modify_hook() {
+    let mut slot = MODIFY_HOOK.lock();
+    *slot = ModifyHookSlot::None;
+    MODIFY_HOOK_STATE.store(HOOK_ABSENT, Ordering::Release);
 }
 
 /// Notify the installed hook that `id` changed.
 ///
-/// The hook is copied out of the lock before it is called, so the callback
-/// may take page-cache or VMA locks without inverting the lock order.
+/// The atomic presence flag makes the no-hook path lock-free. When a hook is
+/// installed it is copied out of the typed slot before being called, so the
+/// callback may take page-cache or VMA locks without inverting the lock order.
 pub(crate) fn notify_modified(id: CacheId) {
-    let hook = *MODIFY_HOOK.lock();
+    if MODIFY_HOOK_STATE.load(Ordering::Acquire) == HOOK_ABSENT {
+        return;
+    }
+    let hook = match *MODIFY_HOOK.lock() {
+        ModifyHookSlot::Installed(hook) => Some(hook),
+        ModifyHookSlot::None => None,
+    };
     if let Some(hook) = hook {
         hook(id);
     }
@@ -198,6 +229,11 @@ pub trait Inode: Send + Sync {
     /// Block device backing this node, if any (devtmpfs block nodes).
     fn block_device(&self) -> Option<alloc::sync::Arc<dyn crate::block::BlockDevice>> {
         None
+    }
+
+    /// Whether this inode represents a terminal/console character node.
+    fn is_terminal(&self) -> bool {
+        false
     }
 
     /// Stable filesystem instance identifier, independent of [`Self::cache_id`].
@@ -487,6 +523,48 @@ pub(crate) struct HookReset;
 #[cfg(test)]
 impl Drop for HookReset {
     fn drop(&mut self) {
-        *MODIFY_HOOK.lock() = None;
+        clear_modify_hook();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
+    static CONCURRENT_HOOK_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    fn concurrent_hook(_: CacheId) {
+        CONCURRENT_HOOK_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn modify_hook_registration_and_clear_are_concurrent_safe() {
+        let _guard = TEST_HOOK_LOCK.lock();
+        let _reset = HookReset;
+
+        let handles: Vec<_> = (0..4)
+            .map(|worker| {
+                std::thread::spawn(move || {
+                    for step in 0..256u64 {
+                        set_modify_hook(concurrent_hook);
+                        notify_modified((worker, step));
+                        clear_modify_hook();
+                        notify_modified((worker, step + 1));
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        set_modify_hook(concurrent_hook);
+        let before = CONCURRENT_HOOK_CALLS.load(Ordering::Relaxed);
+        notify_modified((100, 1));
+        assert_eq!(CONCURRENT_HOOK_CALLS.load(Ordering::Relaxed), before + 1);
+        clear_modify_hook();
+        notify_modified((100, 2));
+        assert_eq!(CONCURRENT_HOOK_CALLS.load(Ordering::Relaxed), before + 1);
     }
 }

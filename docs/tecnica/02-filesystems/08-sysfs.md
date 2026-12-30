@@ -7,8 +7,11 @@ Parte de la [documentación técnica](../../tecnica.md) y del
 
 La implementación Linux de esta vista (`SysFs`, catálogo, nodos, atributos,
 symlinks y tests) vive en `repos/abi-linux/src/linux_views/sysfs/`;
-`repos/fs/src/sysfs/` conserva el contenedor, los hooks neutrales y el fallback
-mínimo. Las secciones siguientes describen el comportamiento de la vista Linux.
+`repos/fs/src/sysfs/` conserva el contenedor, los hooks neutrales, una raíz de
+fallback vacía de solo lectura (`fallback.rs`) y `uevent.rs` con solo
+`Uevent`/`UeventAction`/hook `emit`; el parser/validación de escrituras
+`uevent` vive en `repos/abi-linux/src/linux_views/sysfs/uevent.rs`. Las
+secciones siguientes describen el comportamiento de la vista Linux.
 
 `SysFs` publica un modelo de dispositivos sintético para el laboratorio de
 systemd/udev. El árbol se deriva de
@@ -126,8 +129,10 @@ resolviendo al mismo nodo que `/sys/devices/virtual/drm/<device>/device`.
 
 ### Escritura de `uevent` y hook de re-emisión
 
-`uevent` es un atributo regular `0644`. `SysNode::write` valida el buffer como
-lo hace `kobject_synth_uevent()`:
+`uevent` es un atributo regular `0644`. En la vista Linux,
+`SysNode::write` valida el buffer con el parser de
+`repos/abi-linux/src/linux_views/sysfs/uevent.rs` como lo hace
+`kobject_synth_uevent()`:
 
 - acepta una acción exacta en minúsculas: `add`, `remove`, `change`, `move`,
   `online`, `offline`, `bind` o `unbind`;
@@ -140,8 +145,8 @@ lo hace `kobject_synth_uevent()`:
   `O_TRUNC` en ficheros de control), mientras el resto de atributos devuelven
   `EROFS` en `write` y `truncate`.
 
-Tras validar, `uevent.rs` construye un `Uevent` y llama al hook global si está
-registrado:
+Tras validar, la vista Linux construye un `Uevent` (el modelo neutral de
+`kernel_fs::sysfs::uevent`) y llama al hook global `emit` si está registrado:
 
 ```rust
 pub struct Uevent<'a> {
@@ -162,7 +167,9 @@ pub fn clear_uevent_hook();
 
 El hook es un puntero a función sin capturas, protegido por un `SpinLock`; se
 copia fuera del lock antes de invocarlo. Sin hook, la escritura sigue
-devolviendo éxito y no emite nada. La personalidad Linux lo registra en
+devolviendo éxito y no emite nada. En `repos/fs/src/sysfs/uevent.rs` solo
+quedan `Uevent`/`UeventAction`/`UeventHook`/`set_uevent_hook`/`clear_uevent_hook`/`emit`.
+La personalidad Linux registra el parser y el hook en
 `repos/abi-linux/src/dispatch/net/netlink/uevent.rs::install_hooks()` con
 `kernel_fs::sysfs::set_uevent_hook(on_sysfs_uevent)` (invocado desde
 `netlink::install()`/`abi_linux::dispatch::install_kernel_hooks()` y de forma

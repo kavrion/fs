@@ -575,7 +575,8 @@ impl Inode for Ext4Inode {
             _ => return Err(KernelError::InvalidArgument),
         };
         let device = if matches!(kind, Ext4FileType::Character | Ext4FileType::Block) {
-            meta::ext4_device_field(dev)
+            let (major, minor) = crate::vfs::device_parts(dev);
+            meta::ext4_device_field(major, minor)
         } else {
             0
         };

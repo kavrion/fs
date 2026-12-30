@@ -44,8 +44,8 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
    directorios), los symlinks dinámicos (`/dev/log`) y el alias `tty0` de
    consola (`4:0`) ya están cubiertos para `agetty`/`login` y systemd.
 9. ext4 RW sin journal ya existe y persiste en disco metadatos, xattrs y
-   `mknod` mediante `ext4-ro` (`set_inode_*`, `set_xattr`, `dev_t` en
-   `i_block[0]`); los htree de profundidad 0 se convierten a lineales y los de
+   `mknod` mediante `ext4-ro` (`set_inode_*`, `set_xattr`, campo de dispositivo
+   ext4 en `i_block[0]`); los htree de profundidad 0 se convierten a lineales y los de
    mayor profundidad/`EA_INODE` se rechazan, sin dentry cache global y con un
    solo dispositivo por montaje. Faltan journal/replay, consistencia
    transaccional ante power-cut y htree de mayor profundidad. 9p ya es

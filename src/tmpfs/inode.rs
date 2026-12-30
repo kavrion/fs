@@ -38,13 +38,6 @@ fn validate_xattr_name(name: &str) -> KernelResult<()> {
     }
 }
 
-/// Decode a Linux `dev_t` into `(major, minor)`.
-fn decode_dev(dev: u64) -> (u32, u32) {
-    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
-    let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
-    (major as u32, minor as u32)
-}
-
 /// Fill bytes from the kernel CSPRNG for `/dev/random` and `/dev/urandom`
 /// nodes created in tmpfs namespaces.
 fn fill_pseudo_random(buf: &mut [u8]) {
@@ -55,7 +48,7 @@ fn device_read(mode: u32, dev: u64, buf: &mut [u8]) -> KernelResult<usize> {
     if mode & S_IFMT != S_IFCHR {
         return Err(KernelError::NoSuchDeviceOrAddress);
     }
-    match decode_dev(dev) {
+    match crate::vfs::device_parts(dev) {
         (1, 3) => Ok(0),
         (1, 5) | (1, 7) => {
             buf.fill(0);
@@ -73,7 +66,7 @@ fn device_write(mode: u32, dev: u64, data: &[u8]) -> KernelResult<usize> {
     if mode & S_IFMT != S_IFCHR {
         return Err(KernelError::NoSuchDeviceOrAddress);
     }
-    match decode_dev(dev) {
+    match crate::vfs::device_parts(dev) {
         (1, 3) | (1, 5) | (1, 8) | (1, 9) => Ok(data.len()),
         (1, 7) => Err(KernelError::NoSpaceLeft),
         _ => Err(KernelError::NoSuchDeviceOrAddress),

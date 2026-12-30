@@ -1,18 +1,17 @@
 //! Neutral devtmpfs container: device tree mechanics and provider hooks.
 //!
-//! The Linux fixed-device catalog (node names, modes, major/minor numbers,
-//! static directories and extension descriptors), device behaviors and
-//! compatibility links live in `abi-linux/src/linux_views/devfs` and are
-//! installed through [`catalog::set_catalog`] and [`set_static_links`]. This
-//! crate owns the neutral mechanics: dynamic block/character/symlink
-//! registries, mutable node metadata, console callbacks and the synthetic
-//! tree that resolves both live registries and the active fixed catalog.
+//! A compatibility provider installs its fixed-device catalog (node names,
+//! modes, major/minor numbers, static directories and extension descriptors)
+//! and compatibility links through [`catalog::set_catalog`] and
+//! [`set_static_links`]. This crate owns the neutral mechanics: dynamic
+//! block/character/symlink registries, mutable node metadata, console
+//! callbacks and the synthetic tree that resolves both live registries and
+//! the active fixed catalog.
 //!
-//! Without a provider the fallback catalog exposes only a minimal
-//! console/null/tty surface used by early boot and neutral tests. Random nodes
-//! only provide non-repeating boot-time bytes. Fixed `Console` nodes delegate
-//! to callbacks installed through [`set_console_io`]; without them reads and
-//! writes answer `NoSuchDeviceOrAddress`.
+//! Without a provider the fallback catalog is empty with zero block numbering.
+//! Random nodes only provide non-repeating boot-time bytes. Fixed `Console`
+//! nodes delegate to callbacks installed through [`set_console_io`]; without
+//! them reads and writes answer `NoSuchDeviceOrAddress`.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 

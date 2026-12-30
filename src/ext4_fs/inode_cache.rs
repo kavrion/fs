@@ -86,7 +86,9 @@ impl InodeSlot {
     }
 
     pub(crate) fn device_number(&self) -> u64 {
-        self.inode.lock().device_number()
+        let raw = self.inode.lock().device_number();
+        let (major, minor) = Inode::decode_device(raw as u32);
+        crate::vfs::device_number(major, minor)
     }
 
     /// Replace the cached copy after a lookup or a mutation.
