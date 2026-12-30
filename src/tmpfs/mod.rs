@@ -5,11 +5,12 @@
 //! contend. Directory children are kept in a `BTreeMap`, which also gives
 //! deterministic `readdir` order.
 //!
-//! Mount data supports `mode=` (octal root permissions), `uid=`, `gid=`
-//! (decimal root owner IDs), `size=` (total filesystem bytes with optional
-//! `K`/`M`/`G` suffix) and `nr_inodes=` (positive live-inode cap). Writes,
-//! truncates and fallocates that would exceed the configured size fail with
-//! `NoSpaceLeft`; create/mkdir/mknod/symlink fail with `NoSpaceLeft` at the inode cap.
+//! Mount options are typed through [`TmpfsMountOptions`]: root permissions,
+//! owner IDs, total filesystem size and a live-inode cap. ABI personalities
+//! translate textual mount data into these fields through the option-parser
+//! hook. Writes, truncates and fallocates that would exceed the configured
+//! size fail with `NoSpaceLeft`; create/mkdir/mknod/symlink fail with
+//! `NoSpaceLeft` at the inode cap.
 //! The default mount has no total-size or inode cap; per-file length is
 //! bounded only by the signed 64-bit offset range and sparse writes allocate
 //! backing memory fallibly.
@@ -33,8 +34,8 @@ mod options;
 mod tests;
 
 pub use options::{
-    TMPFS_DEFAULT_ROOT_MODE, TmpfsMountOptions, parse_decimal_u32, parse_mount_options,
-    parse_octal_mode, parse_positive_u64, parse_size, set_total_memory_bytes, total_memory_bytes,
+    TMPFS_DEFAULT_ROOT_MODE, TmpfsMountOptions, clear_mount_option_parser, parse_mount_options,
+    set_mount_option_parser, set_total_memory_bytes, total_memory_bytes,
 };
 
 use node::{FIRST_FREE_INO, NodeData, ROOT_INO, TMPFS_UNLIMITED, TmpAccounting, TmpInode};
@@ -47,7 +48,7 @@ pub const TMPFS_BLOCK_SIZE: u32 = 4096;
 /// reserves accounting, not backing memory), so the old 64 MiB cap that broke
 /// browsers, PulseAudio shared rings and `memfd` regions is gone. The limit is
 /// now the largest signed 64-bit offset (`i64::MAX`); actual backing memory
-/// still grows fallibly on write and is bounded by the mount `size=` option
+/// still grows fallibly on write and is bounded by the configured size limit
 /// and available heap.
 pub const TMPFS_MAX_FILE_SIZE: u64 = i64::MAX as u64;
 /// Per-inode budget shared by the values of all extended attributes (64 KiB).
@@ -98,7 +99,7 @@ impl Tmpfs {
         )
     }
 
-    /// Build a fresh instance with parsed mount options applied to the root.
+    /// Build a fresh instance with typed mount options applied to the root.
     pub fn with_options(options: TmpfsMountOptions) -> Self {
         let root_mode = Mode::new(S_IFDIR | options.root_permissions());
         Self::build(
@@ -109,14 +110,14 @@ impl Tmpfs {
         )
     }
 
-    /// Parse mount `data` and build a fresh instance with the options applied.
+    /// Translate mount `data` through the ABI hook and build a fresh instance.
     pub fn with_mount_data(data: &str) -> KernelResult<Self> {
-        let options = TmpfsMountOptions::parse(data)?;
+        let options = parse_mount_options(data)?;
         Ok(Self::with_options(options))
     }
 
-    /// Apply parsed options to this instance's root inode and limits.
-    pub fn apply_mount_options(&self, options: TmpfsMountOptions) -> KernelResult<()> {
+    /// Apply typed options to this instance's root inode and limits.
+    pub fn apply_options(&self, options: TmpfsMountOptions) -> KernelResult<()> {
         if let Some(mode) = options.mode {
             self.root
                 .set_mode(Mode::new(S_IFDIR | (mode.get() & 0o7777)))?;
@@ -137,10 +138,15 @@ impl Tmpfs {
         Ok(())
     }
 
-    /// Parse mount `data` and apply it to this instance.
+    /// Alias kept for callers using the explicit mount-options name.
+    pub fn apply_mount_options(&self, options: TmpfsMountOptions) -> KernelResult<()> {
+        self.apply_options(options)
+    }
+
+    /// Translate mount `data` through the ABI hook and apply it to this instance.
     pub fn apply_mount_data(&self, data: &str) -> KernelResult<()> {
-        let options = TmpfsMountOptions::parse(data)?;
-        self.apply_mount_options(options)
+        let options = parse_mount_options(data)?;
+        self.apply_options(options)
     }
 
     /// Root inode of this instance.

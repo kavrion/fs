@@ -13,11 +13,12 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use kavrion_abi::types::{Ino, Mode};
 use kernel_core::sync::SpinLock;
 use kernel_core::{KernelError, KernelResult};
 
 use crate::block::{self, BlockDevice};
-use crate::vfs::{FileSystem, InodeRef, StatFs, next_fs_id};
+use crate::vfs::{DirEntry, FileSystem, FileType, InodeRef, StatFs, next_fs_id};
 
 mod deflate;
 mod inode;
@@ -79,8 +80,8 @@ impl MetaCache {
 }
 
 struct DirCache {
-    map: BTreeMap<(u32, u16), Arc<Vec<ChildEntry>>>,
-    order: VecDeque<(u32, u16)>,
+    map: BTreeMap<(u32, u16, u32), Arc<CachedDir>>,
+    order: VecDeque<(u32, u16, u32)>,
 }
 
 impl DirCache {
@@ -524,13 +525,21 @@ pub(crate) struct ParsedInode {
     pub(crate) kind: InodeKind,
 }
 
-/// One directory entry as stored in the SquashFS directory stream.
-#[derive(Clone, Debug)]
-pub(crate) struct ChildEntry {
-    pub(crate) name: alloc::string::String,
-    pub(crate) reference: u64,
-    pub(crate) inode_number: u32,
-    pub(crate) file_type_bits: u32,
+/// Cached listing and lookup index for one immutable SquashFS directory.
+pub(crate) struct CachedDir {
+    pub(crate) entries: Arc<Vec<DirEntry>>,
+    references: Vec<u64>,
+    sorted: Vec<usize>,
+}
+
+impl CachedDir {
+    pub(crate) fn lookup_reference(&self, name: &str) -> Option<u64> {
+        let position = self
+            .sorted
+            .binary_search_by(|&index| self.entries[index].name.as_str().cmp(name))
+            .ok()?;
+        self.references.get(self.sorted[position]).copied()
+    }
 }
 
 impl SquashContext {
@@ -721,78 +730,106 @@ impl SquashContext {
         })
     }
 
-    /// Parse (or reuse) the directory entry list of a directory inode.
-    pub(crate) fn read_dir_entries(&self, dir: &DirData) -> KernelResult<Arc<Vec<ChildEntry>>> {
-        let key = (dir.start_block, dir.offset);
+    /// Parse (or reuse) the cached listing of a directory inode.
+    pub(crate) fn read_dir_cache(
+        &self,
+        dir: &DirData,
+        dir_inode: u32,
+        parent_inode: u32,
+    ) -> KernelResult<Arc<CachedDir>> {
+        let key = (dir.start_block, dir.offset, dir_inode);
         {
             let cache = self.dir_cache.lock();
             if let Some(entries) = cache.map.get(&key) {
                 return Ok(Arc::clone(entries));
             }
         }
-        if dir.payload_bytes == 0 {
-            return Ok(Arc::new(Vec::new()));
-        }
-        let block_abs = self
-            .dir_table
-            .checked_add(u64::from(dir.start_block))
-            .ok_or(KernelError::Corrupted)?;
-        let mut stream = MetaStream::new(self, block_abs, usize::from(dir.offset));
-        let mut remaining = dir.payload_bytes;
         let mut entries = Vec::new();
-        while remaining > 0 {
-            if remaining < 12 {
-                return Err(KernelError::Corrupted);
-            }
-            let mut header = [0u8; 12];
-            stream.read_exact(&mut header)?;
-            remaining -= 12;
-            let count = u32_at(&header, 0)?;
-            let start_block = u32_at(&header, 4)?;
-            let inode_base = u32_at(&header, 8)?;
-            if count > 65_535 {
-                return Err(KernelError::Corrupted);
-            }
-            for _ in 0..=count {
-                if remaining < 8 {
+        entries.push(DirEntry::new(
+            String::from("."),
+            Ino::new(u64::from(dir_inode)),
+            FileType::Dir,
+        ));
+        entries.push(DirEntry::new(
+            String::from(".."),
+            Ino::new(u64::from(parent_inode)),
+            FileType::Dir,
+        ));
+        let mut references = Vec::new();
+        references.push(0u64);
+        references.push(0u64);
+
+        if dir.payload_bytes > 0 {
+            let block_abs = self
+                .dir_table
+                .checked_add(u64::from(dir.start_block))
+                .ok_or(KernelError::Corrupted)?;
+            let mut stream = MetaStream::new(self, block_abs, usize::from(dir.offset));
+            let mut remaining = dir.payload_bytes;
+            while remaining > 0 {
+                if remaining < 12 {
                     return Err(KernelError::Corrupted);
                 }
-                let mut entry = [0u8; 8];
-                stream.read_exact(&mut entry)?;
-                remaining -= 8;
-                let offset = u16_at(&entry, 0)?;
-                let delta = i16::from_le_bytes([entry[2], entry[3]]);
-                let entry_type = u16_at(&entry, 4)?;
-                let name_size = usize::from(u16_at(&entry, 6)?) + 1;
-                if name_size == 0 || name_size > 256 || remaining < name_size as u64 {
+                let mut header = [0u8; 12];
+                stream.read_exact(&mut header)?;
+                remaining -= 12;
+                let count = u32_at(&header, 0)?;
+                let start_block = u32_at(&header, 4)?;
+                let inode_base = u32_at(&header, 8)?;
+                if count > 65_535 {
                     return Err(KernelError::Corrupted);
                 }
-                let name_bytes = stream.read_vec(name_size)?;
-                remaining -= name_size as u64;
-                let name = String::from_utf8(name_bytes).map_err(|_| KernelError::Corrupted)?;
-                let inode_number_i64 = i64::from(inode_base) + i64::from(delta);
-                if inode_number_i64 <= 0 || inode_number_i64 > i64::from(u32::MAX) {
-                    return Err(KernelError::Corrupted);
+                for _ in 0..=count {
+                    if remaining < 8 {
+                        return Err(KernelError::Corrupted);
+                    }
+                    let mut entry = [0u8; 8];
+                    stream.read_exact(&mut entry)?;
+                    remaining -= 8;
+                    let offset = u16_at(&entry, 0)?;
+                    let delta = i16::from_le_bytes([entry[2], entry[3]]);
+                    let entry_type = u16_at(&entry, 4)?;
+                    let name_size = usize::from(u16_at(&entry, 6)?) + 1;
+                    if name_size == 0 || name_size > 256 || remaining < name_size as u64 {
+                        return Err(KernelError::Corrupted);
+                    }
+                    let name_bytes = stream.read_vec(name_size)?;
+                    remaining -= name_size as u64;
+                    let name = String::from_utf8(name_bytes).map_err(|_| KernelError::Corrupted)?;
+                    let inode_number_i64 = i64::from(inode_base) + i64::from(delta);
+                    if inode_number_i64 <= 0 || inode_number_i64 > i64::from(u32::MAX) {
+                        return Err(KernelError::Corrupted);
+                    }
+                    let file_type_bits = match entry_type {
+                        1 | 8 => S_IFDIR,
+                        2 | 9 => S_IFREG,
+                        3 | 10 => S_IFLNK,
+                        4 | 11 => S_IFBLK,
+                        5 | 12 => S_IFCHR,
+                        6 | 13 => S_IFIFO,
+                        7 | 14 => S_IFSOCK,
+                        _ => return Err(KernelError::Corrupted),
+                    };
+                    entries.push(DirEntry::new(
+                        name,
+                        Ino::new(u64::from(inode_number_i64 as u32)),
+                        FileType::from_mode(Mode::new(file_type_bits)),
+                    ));
+                    references.push((u64::from(start_block) << 16) | u64::from(offset));
                 }
-                let file_type_bits = match entry_type {
-                    1 | 8 => S_IFDIR,
-                    2 | 9 => S_IFREG,
-                    3 | 10 => S_IFLNK,
-                    4 | 11 => S_IFBLK,
-                    5 | 12 => S_IFCHR,
-                    6 | 13 => S_IFIFO,
-                    7 | 14 => S_IFSOCK,
-                    _ => return Err(KernelError::Corrupted),
-                };
-                entries.push(ChildEntry {
-                    name,
-                    reference: (u64::from(start_block) << 16) | u64::from(offset),
-                    inode_number: inode_number_i64 as u32,
-                    file_type_bits,
-                });
             }
         }
-        let entries = Arc::new(entries);
+        let mut sorted = Vec::new();
+        sorted
+            .try_reserve_exact(entries.len().saturating_sub(2))
+            .map_err(|_| KernelError::NoMemory)?;
+        sorted.extend(2..entries.len());
+        sorted.sort_unstable_by(|&left, &right| entries[left].name.cmp(&entries[right].name));
+        let cached = Arc::new(CachedDir {
+            entries: Arc::new(entries),
+            references,
+            sorted,
+        });
         let mut cache = self.dir_cache.lock();
         if !cache.map.contains_key(&key) {
             while cache.map.len() >= DIR_CACHE_ENTRIES {
@@ -803,9 +840,9 @@ impl SquashContext {
                 }
             }
             cache.order.push_back(key);
-            cache.map.insert(key, Arc::clone(&entries));
+            cache.map.insert(key, Arc::clone(&cached));
         }
-        Ok(entries)
+        Ok(cached)
     }
 }
 

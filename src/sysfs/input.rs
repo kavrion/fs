@@ -1,19 +1,72 @@
 //! Neutral input-device inventory snapshot and hook contract.
 //!
-//! Linux input class naming, majors and attribute catalogs live in
-//! `abi-linux/src/linux_views/sysfs`. Kernels register a snapshot provider
-//! through [`set_input_devices_hook`]; without one the Linux view falls back
-//! to its lab inventory.
+//! Kernel input providers publish product metadata, dynamically sized
+//! capability bitmaps and absolute-axis metadata through this snapshot.
+//! Personality-specific class naming, bitmap widths and attribute rendering
+//! live in `abi-linux/src/linux_views/sysfs`.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use kernel_core::sync::SpinLock;
 
-/// Number of 64-bit words in the key-capability bitmap (`KEY_CNT = 0x300`).
-pub const INPUT_KEY_WORDS: usize = 12;
-/// Number of absolute axes tracked by the input ioctl surface (`ABS_MAX + 1`).
-pub const INPUT_ABS_COUNT: usize = 64;
+/// Dynamically sized little-endian capability bitmap.
+///
+/// Each stored word holds 64 consecutive capability bits; bits beyond the
+/// stored words are implicitly clear. The neutral snapshot does not impose a
+/// maximum bitmap width or absolute-axis count.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InputBitmap {
+    words: Vec<u64>,
+}
+
+impl InputBitmap {
+    /// Empty capability bitmap.
+    pub const fn new() -> Self {
+        Self { words: Vec::new() }
+    }
+
+    /// Build a bitmap from little-endian 64-bit words.
+    pub fn from_words(words: Vec<u64>) -> Self {
+        Self { words }
+    }
+
+    /// Build a bitmap from little-endian bytes, zero-padding the final word.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let mut words = Vec::with_capacity(bytes.len().div_ceil(8));
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            words.push(u64::from_le_bytes(word));
+        }
+        Self { words }
+    }
+
+    /// Stored 64-bit words in little-endian order.
+    pub fn as_words(&self) -> &[u64] {
+        &self.words
+    }
+
+    /// Consume the bitmap and return its stored words.
+    pub fn into_words(self) -> Vec<u64> {
+        self.words
+    }
+
+    /// Number of stored 64-bit words.
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    /// Whether the bitmap stores no words.
+    pub fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
+    /// Word at `index`, or zero when outside the stored width.
+    pub fn word(&self, index: usize) -> u64 {
+        self.words.get(index).copied().unwrap_or(0)
+    }
+}
 
 /// Range and resolution metadata of one absolute axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,17 +88,17 @@ pub struct InputDeviceInfo {
     pub vendor: u16,
     pub product: u16,
     pub version: u16,
-    pub ev_bits: u64,
-    pub key_bits: [u64; INPUT_KEY_WORDS],
-    pub rel_bits: u64,
-    pub abs_bits: u64,
-    pub msc_bits: u64,
-    pub sw_bits: u64,
-    pub led_bits: u64,
-    pub snd_bits: u64,
-    pub ff_bits: u64,
-    pub prop_bits: u64,
-    pub abs_info: [InputAbsInfo; INPUT_ABS_COUNT],
+    pub ev_bits: InputBitmap,
+    pub key_bits: InputBitmap,
+    pub rel_bits: InputBitmap,
+    pub abs_bits: InputBitmap,
+    pub msc_bits: InputBitmap,
+    pub sw_bits: InputBitmap,
+    pub led_bits: InputBitmap,
+    pub snd_bits: InputBitmap,
+    pub ff_bits: InputBitmap,
+    pub prop_bits: InputBitmap,
+    pub abs_info: Vec<InputAbsInfo>,
 }
 
 impl Default for InputDeviceInfo {
@@ -58,17 +111,17 @@ impl Default for InputDeviceInfo {
             vendor: 0,
             product: 0,
             version: 0,
-            ev_bits: 0,
-            key_bits: [0; INPUT_KEY_WORDS],
-            rel_bits: 0,
-            abs_bits: 0,
-            msc_bits: 0,
-            sw_bits: 0,
-            led_bits: 0,
-            snd_bits: 0,
-            ff_bits: 0,
-            prop_bits: 0,
-            abs_info: [InputAbsInfo::default(); INPUT_ABS_COUNT],
+            ev_bits: InputBitmap::new(),
+            key_bits: InputBitmap::new(),
+            rel_bits: InputBitmap::new(),
+            abs_bits: InputBitmap::new(),
+            msc_bits: InputBitmap::new(),
+            sw_bits: InputBitmap::new(),
+            led_bits: InputBitmap::new(),
+            snd_bits: InputBitmap::new(),
+            ff_bits: InputBitmap::new(),
+            prop_bits: InputBitmap::new(),
+            abs_info: Vec::new(),
         }
     }
 }

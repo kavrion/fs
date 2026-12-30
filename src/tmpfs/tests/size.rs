@@ -4,7 +4,10 @@ use kavrion_abi::types::Mode;
 
 #[test]
 fn size_limit_is_enforced_across_files_and_overwrites_are_free() {
-    let fs = Tmpfs::with_mount_data("size=10").unwrap();
+    let fs = Tmpfs::with_options(TmpfsMountOptions {
+        size: Some(10),
+        ..TmpfsMountOptions::default()
+    });
     let root = fs.root();
     let a = root.create("a", Mode::new(0o644)).unwrap();
     let b = root.create("b", Mode::new(0o644)).unwrap();
@@ -24,7 +27,10 @@ fn size_limit_is_enforced_across_files_and_overwrites_are_free() {
 
 #[test]
 fn truncate_and_fallocate_enforce_size_limit() {
-    let fs = Tmpfs::with_mount_data("size=8").unwrap();
+    let fs = Tmpfs::with_options(TmpfsMountOptions {
+        size: Some(8),
+        ..TmpfsMountOptions::default()
+    });
     let root = fs.root();
     let file = root.create("f", Mode::new(0o644)).unwrap();
 
@@ -46,7 +52,10 @@ fn truncate_and_fallocate_enforce_size_limit() {
 
 #[test]
 fn shrinking_and_unlinking_release_accounted_bytes() {
-    let fs = Tmpfs::with_mount_data("size=8").unwrap();
+    let fs = Tmpfs::with_options(TmpfsMountOptions {
+        size: Some(8),
+        ..TmpfsMountOptions::default()
+    });
     let root = fs.root();
     let file = root.create("f", Mode::new(0o644)).unwrap();
     assert_eq!(file.write(0, b"12345678").unwrap(), 8);
@@ -67,7 +76,10 @@ fn shrinking_and_unlinking_release_accounted_bytes() {
 
 #[test]
 fn hard_links_share_one_size_account() {
-    let fs = Tmpfs::with_mount_data("size=4").unwrap();
+    let fs = Tmpfs::with_options(TmpfsMountOptions {
+        size: Some(4),
+        ..TmpfsMountOptions::default()
+    });
     let root = fs.root();
     let file = root.create("a", Mode::new(0o644)).unwrap();
     root.hard_link("b", &file).unwrap();
@@ -88,7 +100,10 @@ fn hard_links_share_one_size_account() {
 
 #[test]
 fn per_file_cap_still_reports_efbig_before_size_limit() {
-    let fs = Tmpfs::with_mount_data("size=64").unwrap();
+    let fs = Tmpfs::with_options(TmpfsMountOptions {
+        size: Some(64),
+        ..TmpfsMountOptions::default()
+    });
     let file = fs.root().create("f", Mode::new(0o644)).unwrap();
     assert_eq!(
         file.truncate(TMPFS_MAX_FILE_SIZE + 1).err(),

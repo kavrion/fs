@@ -14,7 +14,7 @@ use crate::vfs::{
     S_IFREG, S_IFSOCK, TEST_HOOK_LOCK, set_modify_hook,
 };
 
-mod options;
+pub(super) mod options;
 mod size;
 
 static HOOK_CALLS: AtomicU64 = AtomicU64::new(0);

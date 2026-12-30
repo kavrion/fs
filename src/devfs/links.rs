@@ -214,14 +214,16 @@ pub(super) fn dir_entries(prefix: &str) -> alloc::vec::Vec<(String, Ino)> {
 ///
 /// Dynamic character directories disappear when their last child is
 /// unregistered; links inside them are pruned so stale names neither linger
-/// nor block a later registration. Root, `pts` and `shm` are static.
+/// nor block a later registration. The root and provider static directories
+/// from the active catalog are preserved.
 pub(super) fn prune_dead_parents() {
     let mut table = SYMLINKS.lock();
+    let catalog = super::catalog::catalog();
     table.retain(|path, _| match path.rfind('/') {
         None => true,
         Some(index) => {
             let parent = &path[..index];
-            parent == "pts" || parent == "shm" || char::directory(parent).is_some()
+            catalog.dirs.iter().any(|dir| dir.name == parent) || char::directory(parent).is_some()
         }
     });
 }

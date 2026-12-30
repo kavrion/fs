@@ -61,6 +61,13 @@ pub trait BlockDevice: Send + Sync {
         Ok(())
     }
 
+    /// Re-read the on-disk partition table after a media change.
+    ///
+    /// Devices without partition tables keep the default `NotSupported`.
+    fn reread_partitions(&self) -> KernelResult<()> {
+        Err(KernelError::NotSupported)
+    }
+
     /// Handle a device-specific ioctl with the raw userspace argument.
     ///
     /// The kernel validates and copies the argument; filesystem drivers never
@@ -447,6 +454,7 @@ mod tests {
         let device = ReadOnly;
         assert!(!device.is_writable());
         assert_eq!(device.flush(), Ok(()));
+        assert_eq!(device.reread_partitions(), Err(KernelError::NotSupported));
         assert_eq!(
             device.write_blocks(0, &[0u8; 512]),
             Err(KernelError::ReadOnlyFilesystem)
