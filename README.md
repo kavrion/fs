@@ -4,7 +4,7 @@ Capa de ficheros del kernel: objetos del VFS, resolución de paths, tabla de
 montajes y drivers de filesystem. Es la base sobre la que `kernel` monta `/`,
 `/dev`, `/proc`, `/mnt` y `/overlay`, e integra ext4 RO/RW de `libs/ext4-ro`.
 
-Estado (2026-12-29): VFS, paths, montajes, tmpfs, `CpioFs`, ext4 RO/RW
+Estado (2026-12-30): VFS, paths, montajes, tmpfs, `CpioFs`, ext4 RO/RW
 (metadatos, xattrs y `mknod` persistentes vía `ext4-ro`), vfat FAT12/16/32
 read-write con LFN UTF-16LE, 9P2000.L read-write, overlay read/write, ISO9660
 (Rock Ridge/Joliet), SquashFS (gzip/LZ4), btrfs en sonda y particiones
@@ -34,7 +34,7 @@ neutral `0o755` (`TMPFS_DEFAULT_ROOT_MODE`) y el perfil Linux inyecta
 mapeos `MAP_SHARED` escribibles en tmpfs con writeback al inodo;
 `readdir_cached` comparte listados inmutables en ext4/tmpfs; ext4 soporta ACL
 POSIX en xattrs, escritura diferida con volcado al soltar el último inodo y
-rutas rápidas de creación en directorios grandes. **285 tests de host**. La ISO
+rutas rápidas de creación en directorios grandes. **289 tests de host**. La ISO
 live y el sistema instalado arrancan ambos con Kavrion.
 
 | Página | Contenido |

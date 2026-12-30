@@ -9,7 +9,7 @@ el kernel Kavrion: el live monta ISO9660 (Rock Ridge/Joliet) + SquashFS
 (gzip/LZ4) + loop + overlay con el initramfs propio y systemd-boot UEFI, sin
 kernel Arch ni `quiet`.
 
-> **Actualización 2026-12-29:** las vistas Linux `/proc`, `/sys`, cgroup2,
+> **Actualización 2026-12-30:** las vistas Linux `/proc`, `/sys`, cgroup2,
 > `/dev`, `/dev/pts` y `/dev/kmsg` viven en
 > `repos/abi-linux/src/linux_views/` y se instalan en los contenedores
 > neutrales de este crate con `abi_linux::linux_views::install()`; sus 130+
@@ -33,7 +33,7 @@ kernel Arch ni `quiet`.
 > `st_dev`/`st_rdev` (`encode_linux_dev`) y la decodificación de `dev_t` en
 > `mknod` viven en `repos/abi-linux/src/dispatch/fs/meta.rs`. `tmpfs` usa default
 > raíz neutral `0o755` y el perfil Linux inyecta `mode=1777` en `sys_mount`
-> cuando falta. La suite de host de `kernel-fs` es de **285 tests**.
+> cuando falta. La suite de host de `kernel-fs` es de **289 tests**.
 > Las descripciones de procfs/sysfs/devpts/cgroup2 de las páginas técnicas
 > documentan el comportamiento trasladado a `abi-linux`.
 
@@ -144,7 +144,7 @@ El README raíz es un índice breve. El contenido que alojaba está en:
 | `sysfs` | [`sysfs/mod.rs`](../src/sysfs/mod.rs), [`sysfs/fallback.rs`](../src/sysfs/fallback.rs), [`sysfs/input.rs`](../src/sysfs/input.rs), [`sysfs/net.rs`](../src/sysfs/net.rs), [`sysfs/uevent.rs`](../src/sysfs/uevent.rs), [`sysfs/drm_connectors.rs`](../src/sysfs/drm_connectors.rs), [`sysfs/vt.rs`](../src/sysfs/vt.rs) | Contenedor VFS neutral con `SysFs`, hook de raíz y contratos neutrales de proveedor (`InputDeviceInfo`/`NetDeviceInfo`/`DrmConnectorInfo`, `Uevent`, hooks de inventario/uevent/VT); `fallback.rs` es una raíz vacía de solo lectura y `uevent.rs` solo conserva `Uevent`/`UeventAction`/hook `emit`; la vista Linux (clases tty/block/net/input/tpm/drm, atributos, symlinks, parser/validación de `uevent` y tests) vive en `repos/abi-linux/src/linux_views/sysfs/` | `SysFs`, `set_root_hook`, `Uevent`, `UeventAction`, `UeventHook`, `set_uevent_hook`, `InputDeviceInfo`, `InputDevicesHook`, `NetDeviceInfo`, `NetDevicesHook`, `set_input_devices_hook`, `set_net_devices_hook` | fallback neutral vacío |
 | `cgroup2` | [`cgroup2/mod.rs`](../src/cgroup2/mod.rs), [`cgroup2/hooks.rs`](../src/cgroup2/hooks.rs) | Contenedor `Cgroup2Fs` con hook de raíz y `hooks.rs` neutral (`CgroupEvent`, `CgroupEventKind`, `CpuTimes`, hooks de PID/CPU/eventos); el catálogo de atributos, controladores, estado, inodos y tests Linux viven en `repos/abi-linux/src/linux_views/cgroup2/` | `Cgroup2Fs`, `CgroupEvent`, `CgroupEventKind`, `CgroupEventHook`, `CpuTimes`, `CpuStatHook`, `set_event_hook`, `set_cpu_stat_hook`, `set_process_hooks`, `PidCgroupHook` | tests movidos a `abi-linux` |
 
-Total actual: **285 tests de host** en `src/` de `kernel-fs` (los tests de
+Total actual: **289 tests de host** en `src/` de `kernel-fs` (los tests de
 imagen real de `ext4-ro` viven en `libs/ext4-ro/tests` y se ejecutan con el
 workspace; los tests de las vistas Linux se movieron a
 `repos/abi-linux/src/linux_views/`).
@@ -343,7 +343,7 @@ Límites actuales:
   (`/dev/loop-control`, `LOOP_SET_FD`, `LOOP_SET_STATUS64`, `LOOP_CLR_FD`) y
   overlay están implementados y son la base del live Kavrion; el sistema
   instalado arranca con Kavrion sobre ext4 sin journal. La ISO final validada es
-  `out/kavrion-live-final65/kavrion-2026.12.20-x86_64.iso` (SHA-256
+  `out/kavrion-live-final65 (histórico)/kavrion-2026.12.20-x86_64.iso` (SHA-256
   `616997ff3358909a37fbee90251b6f1ecc8ce667f5e96a9510e171d2924cb665`),
   reproducible bit a bit en `out/kavrion-live-final66/` y validada en libvirt
   (`live`, `auto` core e `installed`).
@@ -476,7 +476,7 @@ directorios de ext4; QEMU/OVMF/KVM de ~41 s a ~28 s de pared) y `xinstall`
 (validación post-instalación y autoinstalación `cidata`) quedaron cerrados el
 2026-12-17. El live Kavrion real (ISO9660/SquashFS/loop/overlay, initramfs live
 y KBI UEFI) y el ciclo `xinstall` se cerraron después: la ISO final
-`out/kavrion-live-final65/kavrion-2026.12.20-x86_64.iso` (SHA-256
+`out/kavrion-live-final65 (histórico)/kavrion-2026.12.20-x86_64.iso` (SHA-256
 `616997ff3358909a37fbee90251b6f1ecc8ce667f5e96a9510e171d2924cb665`) es
 reproducible bit a bit (`out/kavrion-live-final66/`) y pasó libvirt `live`,
 `auto` core e `installed`; la autoinstalación core bajó a ~12 min 20 s (ciclo
@@ -492,7 +492,7 @@ en `kernel`. Los sockets ICMP `SOCK_DGRAM`/`SOCK_RAW` y `ping_group_range`
 funcionan; faltan los errores ICMP completos. Límites conocidos: DNS externo
 no verificable en el entorno, LUKS/btrfs fuera del MVP, Warning/taint
 old-kernel de systemd por la versión numérica `0.1.0` y limitaciones de
-polkit/ACL de journal. El E2E interactivo full/Hyprland con `final65` completó
+polkit/ACL de journal. El E2E interactivo full/Hyprland con `final65 (histórico)` completó
 paquetes/AUR y provisión (el wrapper de 3 h agotó el tiempo en `x setup --user`
 y la finalización se completó manualmente); el disco instalado arranca con
 SDDM activo y el login gráfico Hyprland vía SDDM funciona con contraseña y con

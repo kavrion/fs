@@ -1,6 +1,6 @@
 # kernel-fs — filesystems
 
-> **Actualización 2026-12-29:** este documento es el índice de los drivers de
+> **Actualización 2026-12-30:** este documento es el índice de los drivers de
 > filesystem y de las vistas virtuales. Las vistas Linux `/proc`, `/sys`,
 > cgroup2, `/dev`, `/dev/pts` y `/dev/kmsg` se movieron a
 > `repos/abi-linux/src/linux_views/` (junto con sus tests): en `kernel-fs`
@@ -13,7 +13,7 @@
 > (`abi-linux/src/linux_views/sysfs/uevent.rs`) viven en `abi-linux`. Las secciones de procfs, devtmpfs, devpts, cgroup2 y
 > sysfs de las subpáginas describen el detalle técnico de esos drivers y, cuando
 > corresponde, el comportamiento que ahora implementa `abi-linux`.
-> `kernel-fs` (paquete `kernel-fs`, repositorio `repos/fs`) suma 285 tests de
+> `kernel-fs` (paquete `kernel-fs`, repositorio `repos/fs`) suma 289 tests de
 > host. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/Cgroup2Fs (solo
 > tmpfs/DevFs neutral).
 

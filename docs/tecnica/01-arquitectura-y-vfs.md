@@ -1,6 +1,6 @@
 # kernel-fs — arquitectura y VFS
 
-> **Actualización 2026-12-29:** `kernel-fs` (285 tests) mantiene la mecánica
+> **Actualización 2026-12-30:** `kernel-fs` (289 tests) mantiene la mecánica
 > VFS neutral, paths/montajes (con `MountFlags`/`MountRequest`/`UmountRequest`
 > neutrales y `NOSYMFOLLOW`) e identificador de dispositivo neutral
 > (`device_number`/`device_parts`, empaquetado `(major << 32) | minor`).

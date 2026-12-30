@@ -411,7 +411,7 @@ se consumen en `repos/services/src/vfs/`.
 | `vfat` | 6 | FAT12/FAT16/FAT32 read-write, LFN, nombres 8.3, directorios, FAT espejo, FSInfo, flush y `statfs`. |
 | `iso9660` | 4 | Lector ISO9660 (Rock Ridge/Joliet) para el live Kavrion. |
 | `squashfs` | 6 | Lector SquashFS (gzip/LZ4) para el live Kavrion. |
-| **Total** | **285** | Los tests de vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/`/dev/kmsg`) se movieron a `repos/abi-linux/src/linux_views/`; incluye tests nuevos del fallback neutral vacío de sysfs/devfs, hook `uevent`, empaquetado neutral de device numbers y wire 9P. El reparto por fila es orientativo y el total vigente lo imprime `cargo test`. |
+| **Total** | **289** | Los tests de vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/`/dev/kmsg`) se movieron a `repos/abi-linux/src/linux_views/`; incluye tests nuevos del fallback neutral vacío de sysfs/devfs, hook `uevent`, empaquetado neutral de device numbers y wire 9P. El reparto por fila es orientativo y el total vigente lo imprime `cargo test`. |
 
 Comandos:
 
@@ -483,7 +483,7 @@ contenedores neutrales de este crate; el perfil nativo no carga esas vistas.
   `tests/`); todos los archivos quedan por debajo del límite blando. Mantén
   `mod.rs` limitado a declaraciones y re-exportaciones.
 
-## Archivos añadidos (extensiones de escritorio, 2026-12-19; movidos a abi-linux el 2026-12-29)
+## Archivos añadidos (extensiones de escritorio, 2026-12-19; movidos a abi-linux el 2026-12-30)
 
 Estos archivos se añadieron en `repos/fs/src/` y se trasladaron con la vista
 Linux a `repos/abi-linux/src/linux_views/`; las rutas actuales son:
@@ -507,7 +507,7 @@ Linux a `repos/abi-linux/src/linux_views/`; las rutas actuales son:
 - `sysfs/desktop_tests.rs`: tests de conectores/EDID, VT activo, árbol de
   CPU/firmware/módulos/buses y clases nuevas.
 
-## Vistas virtuales Linux (actualización 2026-12-29)
+## Vistas virtuales Linux (actualización 2026-12-30)
 
 La implementación Linux de las vistas virtuales se movió a
 `repos/abi-linux/src/linux_views/` y se instala mediante hooks/factorías
