@@ -1,6 +1,6 @@
 # Interfaz pública
 
-> **Actualización 2026-12-29:** la API pública de vistas Linux completas
+> **Actualización 2026-12-30:** la API pública de vistas Linux completas
 > (`/proc` + `ProcBackend`, `/sys` + catálogo de dispositivos, cgroup2,
 > `/dev` + catálogo fijo, `/dev/pts` + numeración, `/dev/kmsg`) se movió a
 > `repos/abi-linux/src/linux_views/`. `kernel-fs` expone los contenedores

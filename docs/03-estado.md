@@ -2,7 +2,7 @@
 
 Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-tests-limites.md).
 
-- **Actualización 2026-12-29:** las vistas Linux `/proc`, `/sys`, cgroup2,
+- **Actualización 2026-12-30:** las vistas Linux `/proc`, `/sys`, cgroup2,
   `/dev`, `/dev/pts` y `/dev/kmsg` se movieron a
   `repos/abi-linux/src/linux_views/` (junto con sus 130+ tests); `kernel-fs`
   conserva contenedores VFS neutrales, hooks (`set_root_hook`, hooks de
@@ -19,7 +19,7 @@ Detalle canónico: [`tecnica/03-errores-tests-limites.md`](tecnica/03-errores-te
   ahora implementa `repos/abi-linux/src/linux_views/`; `kernel-fs` aporta los
   contenedores y hooks. `vfs::init` ya no monta ProcFs/SysFs/DevPtsFs/
   Cgroup2Fs (solo tmpfs/DevFs neutral). La suite de host de `kernel-fs` suma
-  **285 tests**.
+  **289 tests**.
 - VFS, normalización de paths, montajes, tmpfs, `CpioFs`, identidad de caché y
   política `cache_sharable`/`shared_writable`, VFS partido con permisos POSIX
   DAC, namespaces de montaje clonables, atributos/árboles de montaje y tmpfs
@@ -250,7 +250,7 @@ tiempo de arranque (caché de directorios de ext4; VM de
 autoinstalación `cidata`) quedaron cerrados el 2026-12-17. El live Kavrion real
 (ISO9660/SquashFS/loop/overlay, initramfs live, KBI UEFI) está cerrado y
 validado en libvirt (`live`, `auto` core e `installed`) con la ISO final
-`out/kavrion-live-final65/kavrion-2026.12.20-x86_64.iso` (SHA-256
+`out/kavrion-live-final65 (histórico)/kavrion-2026.12.20-x86_64.iso` (SHA-256
 `616997ff3358909a37fbee90251b6f1ecc8ce667f5e96a9510e171d2924cb665`),
 reproducible bit a bit en `out/kavrion-live-final66/`; la autoinstalación core
 bajó a ~12 min 20 s (ciclo `--phase all` 13 min 25 s). Los sockets ICMP

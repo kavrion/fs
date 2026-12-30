@@ -80,9 +80,9 @@ old-kernel por la versión numérica `0.1.0` (< 5.14) aunque la identidad sea
 Kavrion; polkit y las ACL de journal tienen limitaciones conocidas. El live
 Kavrion real con ISO9660, SquashFS, loop, overlay, initramfs live y KBI UEFI
 está cerrado y validado en libvirt (`live`, `auto` core e `installed`) con la
-ISO final `out/kavrion-live-final65/kavrion-2026.12.20-x86_64.iso` (SHA-256
+ISO final `out/kavrion-live-final65 (histórico)/kavrion-2026.12.20-x86_64.iso` (SHA-256
 `616997ff3358909a37fbee90251b6f1ecc8ce667f5e96a9510e171d2924cb665`),
 reproducible bit a bit en `out/kavrion-live-final66/`; el sistema instalado
 arranca con Kavrion sobre ext4. El E2E interactivo full/Hyprland y el login
-gráfico SDDM están validados con `final65`; quedan pendientes el release
+gráfico SDDM están validados con `final65 (histórico)`; quedan pendientes el release
 firmado y el hardware físico.

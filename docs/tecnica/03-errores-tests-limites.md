@@ -1,6 +1,6 @@
 # kernel-fs — errores, tests y límites
 
-> **Actualización 2026-12-29:** la suite de host de `kernel-fs` suma **285
+> **Actualización 2026-12-30:** la suite de host de `kernel-fs` suma **289
 > tests**; los tests de las vistas Linux (procfs/sysfs/devpts/cgroup2/`/dev`/
 > `/dev/kmsg`, 130+) y su implementación se movieron a
 > `repos/abi-linux/src/linux_views/`. Las referencias a esas vistas en este
@@ -46,7 +46,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
 | `cgroup2` (movido) | en `abi-linux` | Los tests de la vista cgroup2 (atributos, `memory.*`/`pids.*`/`cpu.*`, eventos, handles y hooks) están en `repos/abi-linux/src/linux_views/cgroup2/tests/`; `kernel-fs` conserva el contenedor y `hooks.rs`. |
 | `block::tests::*` | 8 | CRC32, lectura por sectores/bloques, `PartitionDevice`, escritura reenviada y límites |
 | `partition::tests::*` | 13 | MBR/GPT válidos, protective MBR, CRC, capacidad y errores |
-| **Total** | **285** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `repos/abi-linux/src/linux_views/`) |
+| **Total** | **289** | (el reparto por fila es orientativo; el total vigente lo imprime `cargo test`; los tests de las vistas Linux se movieron a `repos/abi-linux/src/linux_views/`) |
 
 ## 3. Limitaciones y próximos pasos
 
@@ -204,7 +204,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   del 2026-12-20) quedaron cerrados el 2026-12-17. El live Kavrion real
   (ISO9660/SquashFS/loop/overlay, initramfs live, KBI UEFI) está cerrado y
   validado en libvirt con la ISO final
-  `out/kavrion-live-final65/kavrion-2026.12.20-x86_64.iso` (SHA-256
+  `out/kavrion-live-final65 (histórico)/kavrion-2026.12.20-x86_64.iso` (SHA-256
   `616997ff3358909a37fbee90251b6f1ecc8ce667f5e96a9510e171d2924cb665`),
   reproducible en `out/kavrion-live-final66/`; la autoinstalación core bajó a
   ~12 min 20 s tras amortiguar la extracción de `xpm` con `BufWriter` de 1 MiB y
@@ -212,7 +212,7 @@ devuelven `KernelResult`, sin pánicos por entradas malformadas.
   `ping_group_range` funcionan; faltan los errores ICMP completos, el DNS
   externo no es verificable en el entorno, systemd mantiene el Warning/taint
   old-kernel por versión numérica `0.1.0` y polkit/ACL de journal tienen
-  limitaciones. El E2E interactivo full/Hyprland y el login gráfico SDDM están validados con `final65`; quedan pendientes el release firmado y el hardware físico UEFI/Secure Boot/TPM.
+  limitaciones. El E2E interactivo full/Hyprland y el login gráfico SDDM están validados con `final65 (histórico)`; quedan pendientes el release firmado y el hardware físico UEFI/Secure Boot/TPM.
 - cgroup2 es un árbol en memoria sin controladores reales: `memory.current`,
   `memory.peak`, `memory.stat`, `memory.events` y `pids.peak` son constantes o
   contadores de laboratorio; `memory.max`/`high`/`low`/`min`,
